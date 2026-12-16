@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here.
 
+## [1.0.3] - 2026-12-17
+
+### Changed
+
+- GameTick discovery now accepts both three-argument and threaded four-argument versions when possible.
+- Widened the manager window to keep row actions visible.
+- Verified the transpiler against the real `PowerSystem.GameTick` body: both stage initializers and both ratio wrappers are emitted.
+
 ## [1.0.2] - 2026-12-17
 
 ### Fixed

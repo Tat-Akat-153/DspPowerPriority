@@ -23,6 +23,21 @@ namespace DspPowerPriority
         private static readonly MethodInfo BeginExchangers = AccessTools.Method(typeof(DispatchContext), "BeginExchangers");
         private static readonly MethodInfo BeginGenerators = AccessTools.Method(typeof(DispatchContext), "BeginGenerators");
 
+        private static MethodInfo FindGameTick()
+        {
+            MethodInfo best = null;
+            foreach (MethodInfo m in typeof(PowerSystem).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (m.Name != "GameTick" || m.GetMethodBody() == null) continue;
+                ParameterInfo[] ps = m.GetParameters();
+                if (ps.Length < 3 || ps[0].ParameterType != typeof(long) ||
+                    ps[1].ParameterType != typeof(bool) || ps[2].ParameterType != typeof(bool)) continue;
+                if (best != null) return null;
+                best = m;
+            }
+            return best;
+        }
+
         private static MethodInfo FindMethod(Type type, string name)
         {
             // GameLibs may publicize optional parameters differently from the
@@ -40,7 +55,21 @@ namespace DspPowerPriority
 
         public static bool Install(Harmony harmony)
         {
-            MethodInfo target = AccessTools.Method(typeof(PowerSystem), "GameTick");
+            MethodInfo target = FindGameTick();
+            if (target == null)
+            {
+                // Some game versions expose the tick wrapper separately from the
+                // threaded implementation; select the sole body with dispatch IL.
+                foreach (MethodInfo m in typeof(PowerSystem).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                {
+                    if (m.Name != "GameTick" || m.GetMethodBody() == null) continue;
+                    if (FindUniqueCall(new List<CodeInstruction>(PatchProcessor.GetOriginalInstructions(m)), GenFuel) >= 0)
+                    {
+                        if (target != null) { target = null; break; }
+                        target = m;
+                    }
+                }
+            }
             if (target == null || GenPool == null || ExcPool == null || GenCapacity == null ||
                 ExcCapacity == null || GenFuel == null || ExcOutput == null)
             {

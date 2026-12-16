@@ -14,7 +14,7 @@ namespace DspPowerPriority
         public static PriorityUI Instance { get; private set; }
 
         private bool visible;
-        private Rect windowRect = new Rect(80, 80, 760, 560);
+        private Rect windowRect = new Rect(60, 70, 840, 560);
         private Vector2 typeScroll;
         private Vector2 facilityScroll;
         private int tab;
