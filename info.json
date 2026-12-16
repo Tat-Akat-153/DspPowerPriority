@@ -1,0 +1,97 @@
+{
+  "name": "DspPowerPriority",
+  "displayName": "电力调度优先级 / Power Dispatch Priority",
+  "version": "1.0.0",
+  "version_number": "1.0.0",
+  "author": "Tat-Akat-153",
+  "authors": [
+    "Tat-Akat-153"
+  ],
+  "description": "为所有发电站与能量枢纽放电增加可正可负的整数优先级，支持单体设置、同星球同类型批量设置、逐台管理、撤销与存档保存。Per-generator and energy-exchanger integer dispatch priorities with planet-wide batch tools and save persistence.",
+  "description_en": "Set signed integer dispatch priorities for every power generator and energy exchanger on the same grid. Includes selected-facility controls, planet-wide per-type and per-facility manager, batch undo and save-linked persistence.",
+  "description_zh": "为所有发电站与能量枢纽放电增加可正可负的整数优先级。数值越小越先发电，同优先级按可用容量比例分担；支持单体输入、当前星球同类型批量应用、全部电站/枢纽批量设置、搜索筛选、撤销和随存档保存。",
+  "guid": "tat.akat153.dsppowerpriority",
+  "namespace": "TatAkat153",
+  "package_name": "DspPowerPriority",
+  "plugin_name": "DSP Power Priority",
+  "entry": "BepInEx/plugins/DspPowerPriority/DspPowerPriority.dll",
+  "assembly": "DspPowerPriority.dll",
+  "loader": "BepInEx",
+  "bepinex_version": ">=5.4.17",
+  "game": "Dyson Sphere Program",
+  "game_id": "DysonSphereProgram",
+  "game_version": "0.10.35.29659 or newer 0.10.x",
+  "target_framework": ".NET Framework 4.7.2",
+  "dependencies": [],
+  "optional_dependencies": [
+    "LDBTool",
+    "DSPModSave",
+    "CommonAPI"
+  ],
+  "incompatibilities": [],
+  "load_after": [],
+  "tags": [
+    "Power",
+    "Quality of Life",
+    "Optimization",
+    "电力",
+    "发电",
+    "能量枢纽"
+  ],
+  "categories": [
+    "Power",
+    "Quality of Life",
+    "Tweaks"
+  ],
+  "homepage": "https://github.com/Tat-Akat-153/DspPowerPriority",
+  "repository": "https://github.com/Tat-Akat-153/DspPowerPriority",
+  "source_url": "https://github.com/Tat-Akat-153/DspPowerPriority",
+  "issues_url": "https://github.com/Tat-Akat-153/DspPowerPriority/issues",
+  "license": "MIT",
+  "icon": "icon.png",
+  "readme": "README.md",
+  "changelog": "CHANGELOG.md",
+  "keywords": [
+    "DSP",
+    "Dyson Sphere Program",
+    "power",
+    "priority",
+    "generator",
+    "exchanger",
+    "发电站",
+    "能量枢纽",
+    "优先级",
+    "批量"
+  ],
+  "features": [
+    "Signed int32 priorities from -2147483648 to 2147483647",
+    "Lower values dispatch first",
+    "Equal-priority facilities share load proportionally by current available capacity",
+    "Per-facility editor in generator and energy exchanger selection panels",
+    "F8 planet manager grouped by building prototype or individual entity",
+    "Apply to every matching building prototype on the current planet, including offline facilities",
+    "Set all generators or all exchangers on the planet",
+    "Search, filter overrides, inspect grid and capacity",
+    "Undo last planet-wide batch operation",
+    "Save-linked .dpprio sidecar for manual saves, autosaves and last-exit saves",
+    "No hard dependency on LDBTool, CommonAPI or DSPModSave",
+    "Vanilla dispatch fallback when game IL is incompatible or the mod is disabled"
+  ],
+  "usage": {
+    "toggle_manager": "F8",
+    "toggle_hotkey_config": "BepInEx/config/tat.akat153.dsppowerpriority.cfg",
+    "priority_order": "lower integer first; negative values allowed",
+    "batch_scope": "current planet only",
+    "save_data_extension": ".dpprio",
+    "save_data_location": "same folder as the matching .save file"
+  },
+  "install": {
+    "manual": "Extract the package into Dyson Sphere Program/BepInEx/plugins/ so that DspPowerPriority.dll is inside BepInEx/plugins/DspPowerPriority/.",
+    "thunderstore": "Install with a Thunderstore-compatible mod manager. Only BepInEx 5.x is required."
+  },
+  "release": {
+    "date": "2026-12-17",
+    "channel": "stable",
+    "download": "https://github.com/Tat-Akat-153/DspPowerPriority/releases/latest/download/DspPowerPriority.zip"
+  }
+}

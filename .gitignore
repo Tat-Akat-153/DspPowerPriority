@@ -1,0 +1,11 @@
+bin/
+obj/
+dist/
+**/bin/
+**/obj/
+*.user
+*.suo
+.vs/
+.idea/
+*.tmp
+*.log

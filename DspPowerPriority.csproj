@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>DspPowerPriority</AssemblyName>
+    <RootNamespace>DspPowerPriority</RootNamespace>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Description>Per-generator and per-energy-exchanger integer dispatch priorities for Dyson Sphere Program.</Description>
+    <Authors>Tat-Akat-153</Authors>
+    <Company>Tat-Akat-153</Company>
+    <Copyright>Copyright © 2026 Tat-Akat-153</Copyright>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>CS0436;CS0618;CS1591</NoWarn>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RestoreAdditionalProjectSources>https://nuget.bepinex.dev/v3/index.json</RestoreAdditionalProjectSources>
+    <GameLibsVersion Condition="'$(GameLibsVersion)' == ''">0.10.35.29659-r.0</GameLibsVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" PrivateAssets="all" />
+    <PackageReference Include="DysonSphereProgram.GameLibs" Version="$(GameLibsVersion)" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <Compile Remove="tools/**/*.cs" />
+    <None Include="README.md" Pack="false" />
+  </ItemGroup>
+
+  <Target Name="CopyDist" AfterTargets="Build" Condition="'$(CopyDist)' == 'true'">
+    <MakeDir Directories="$(MSBuildProjectDirectory)/dist/plugins/DspPowerPriority" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildProjectDirectory)/dist/plugins/DspPowerPriority" />
+    <Copy SourceFiles="$(TargetDir)DspPowerPriority.pdb" DestinationFolder="$(MSBuildProjectDirectory)/dist/plugins/DspPowerPriority" SkipUnchangedFiles="true" Condition="Exists('$(TargetDir)DspPowerPriority.pdb')" />
+  </Target>
+</Project>

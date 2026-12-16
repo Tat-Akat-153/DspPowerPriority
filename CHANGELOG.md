@@ -1,0 +1,30 @@
+# 更新日志 / Changelog
+
+All notable changes to this project are documented here.
+
+## [1.0.0] - 2026-12-17
+
+### Added
+
+- Per-facility signed int32 dispatch priorities for all generators and energy exchanger discharge.
+- Lower-value-first ordering with capacity-proportional sharing inside equal-priority groups.
+- Selected generator and energy exchanger editor with Apply, Type and Enter-key support.
+- F8 planet manager with building-type and individual-facility views.
+- Current-planet same-prototype batch application, including offline and filtered-out facilities.
+- Set all generators or all exchangers on the current planet.
+- Search, zero-capacity filter, overrides-only filter, grid and capacity display.
+- Whole-planet snapshot undo for the last batch operation.
+- Prototype default priorities for newly built facilities.
+- Save-linked `.dpprio` sidecars with magic, version, validation and atomic replacement.
+- Autosave rotation, save-as/last-exit support, save deletion and entity-removal cleanup.
+- BepInEx configuration for defaults, hotkey, selected-panel visibility, enabled state and verbose logging.
+- Chinese and English UI based on the game language.
+- Safe vanilla fallback when dispatch IL validation fails or the mod is disabled.
+- Deterministic tests for signed parsing, priority ordering, proportional sharing, extreme values, planet isolation, prototype defaults and save round-trips.
+- Complete `info.json`, Thunderstore `manifest.json`, README, license and icon.
+
+### Compatibility
+
+- Built against DysonSphereProgram.GameLibs `0.10.35.29659-r.0`.
+- Requires BepInEx 5.4.17 or newer 5.x.
+- No hard dependency on LDBTool, CommonAPI or DSPModSave.
