@@ -1,7 +1,7 @@
 # DSP Power Priority / 戴森球计划：电力调度优先级
 
 **作者 / Author:** [Tat-Akat-153](https://github.com/Tat-Akat-153)  
-**版本 / Version:** 1.0.3  
+**版本 / Version:** 1.0.4  
 **加载器 / Loader:** BepInEx 5.4.17+（5.x）  
 **游戏 / Game:** Dyson Sphere Program / 戴森球计划  
 **许可证 / License:** MIT

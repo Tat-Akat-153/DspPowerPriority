@@ -370,6 +370,8 @@ namespace DspPowerPriority
                 int beforeCount = CountMatching(editingPlanet, editingProto, editingKind);
                 PushUndo(editingPlanet);
                 int count = CaptureBatch(editingPlanet, editingProto, editingKind, value);
+                if (applyToProtoDefault && editingProto > 0)
+                    Plugin.Store.Set(editingPlanet, editingKind, editingEntity, editingProto, value, true);
                 SetStatus(string.Format(L("已将 {0} 台同类设施设为 {1}。", "Applied {0} matching facilities = {1}."), count > 0 ? count : beforeCount, value));
             }
             else

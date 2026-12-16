@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## [1.0.4] - 2026-12-17
+
+### Fixed
+
+- The selected-facility "also use as building default" option now applies to Type batch operations as well as single-facility Apply.
+- Added the complete `info.json` at the package root in addition to the plugin folder.
+
 ## [1.0.3] - 2026-12-17
 
 ### Changed

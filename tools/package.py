@@ -17,7 +17,7 @@ def validate():
     info = json.loads((ROOT / "info.json").read_text(encoding="utf-8"))
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
     assert info["author"] == "Tat-Akat-153"
-    assert info["version"] == manifest["version_number"] == "1.0.3"
+    assert info["version"] == manifest["version_number"] == "1.0.4"
     assert info["guid"] == "tat.akat153.dsppowerpriority"
     assert info["description"] and info["description_zh"] and info["description_en"]
     assert info["entry"].endswith("DspPowerPriority.dll")
@@ -40,7 +40,7 @@ def package(info, dll):
 
     # Thunderstore expects manifest.json/icon/README at the archive root. The
     # DLL stays under BepInEx/plugins so both r2modman and manual users work.
-    for name in ("manifest.json", "README.md", "CHANGELOG.md", "icon.png"):
+    for name in ("manifest.json", "info.json", "README.md", "CHANGELOG.md", "icon.png"):
         shutil.copy2(ROOT / name, STAGE / name)
 
     zip_path = DIST / "DspPowerPriority.zip"
