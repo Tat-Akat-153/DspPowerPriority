@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## [1.0.1] - 2026-12-17
+
+### Fixed
+
+- Reworked cross-kind dispatch to use live remaining demand and reserve capacity for unprocessed higher-priority facilities, fixing ordering when exchangers are visited before generators.
+- Added actual-shortfall compensation so later generators cover unavailable exchanger output.
+- Excluded empty-fuel generators from capacity reservation while preserving renewable, ray-receiver and catalytic generators.
+- Improved dynamic per-grid planning and concurrency safety.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added

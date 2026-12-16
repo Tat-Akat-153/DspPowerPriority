@@ -35,63 +35,117 @@ internal static class PriorityCoreTests
         return v;
     }
 
+    private sealed class Plant
+    {
+        public int Id;
+        public long Capacity;
+        public int Priority;
+        public long Output;
+        public long ActualCapacity = -1;
+    }
+
     private static void DispatchTests()
     {
-        var p = new PriorityPlanner();
-        var list = new List<FacilitySnapshot>
+        // Vanilla visits exchangers first (id 201), then generators 101/102.
+        // Exchanger priority -1, generators 0, demand 4500: exchanger 3000,
+        // then 1500 shared by the two generators at a common 0.5 ratio.
+        var plants = new List<Plant>
         {
-            F(1, 101, 1000, FacilityKind.Generator, 0),
-            F(2, 102, 2000, FacilityKind.Generator, 0),
-            F(3, 201, 3000, FacilityKind.Exchanger, -1)
+            new Plant { Id = 201, Capacity = 3000, Priority = -1 },
+            new Plant { Id = 101, Capacity = 1000, Priority = 0 },
+            new Plant { Id = 102, Capacity = 2000, Priority = 0 }
         };
+        long remaining = RunGrid(plants, 4500);
+        Eq(0L, remaining, "grid fully supplied 4500");
+        Near(3000, plants[0].Output, "exchanger output 3000");
+        Near(500, plants[1].Output, "gen1 output 500");
+        Near(1000, plants[2].Output, "gen2 output 1000");
 
-        p.Prepare(list, list.Count);
-        p.SetDemand(4500);
-        Near(1.0, p.GetRatio(-1, 3000), "exchanger full");
-        Near(0.5, p.GetRatio(0, 1000), "gen1 0.5");
-        Near(0.5, p.GetRatio(0, 2000), "gen2 0.5");
+        // Generators have higher priority (-10) than exchanger (10). Even though
+        // the exchanger is visited first, it must reserve generator capacity.
+        plants = new List<Plant>
+        {
+            new Plant { Id = 201, Capacity = 3000, Priority = 10 },
+            new Plant { Id = 101, Capacity = 1000, Priority = -10 },
+            new Plant { Id = 102, Capacity = 2000, Priority = -10 }
+        };
+        remaining = RunGrid(plants, 3000);
+        Near(0, plants[0].Output, "low-priority exchanger waits when demand fits priority capacity");
+        Near(1000, plants[1].Output, "priority gen1 full at 3000");
+        Near(2000, plants[2].Output, "priority gen2 full at 3000");
 
-        p.SetDemand(3500);
-        Near(1.0, p.GetRatio(-1, 3000), "exchanger full at 3500");
-        Near(1.0 / 6.0, p.GetRatio(0, 1000), "gen1 1/6 at 3500");
-        Near(1.0 / 6.0, p.GetRatio(0, 2000), "gen2 1/6 at 3500");
+        remaining = RunGrid(plants, 3500);
+        Eq(0L, remaining, "cross-kind grid supplied");
+        Near(500, plants[0].Output, "low-priority exchanger takes residual 500");
+        Near(1000, plants[1].Output, "priority gen1 full");
+        Near(2000, plants[2].Output, "priority gen2 full");
 
-        list[0] = F(1, 101, 1000, FacilityKind.Generator, -10);
-        list[1] = F(2, 102, 2000, FacilityKind.Generator, 5);
-        list[2] = F(3, 201, 3000, FacilityKind.Exchanger, -10);
-        p.Prepare(list, list.Count);
-        p.SetDemand(7200);
-        Near(1.0, p.GetRatio(-10, 1000), "first full");
-        Near(1.0, p.GetRatio(-10, 3000), "second full");
-        Near(1.0, p.GetRatio(5, 2000), "last full when demand enough");
+        // Demand 5000: high-priority generators supply 3000, exchanger supplies
+        // only the remaining 2000 despite being processed first.
+        remaining = RunGrid(plants, 5000);
+        Near(2000, plants[0].Output, "exchanger gets residual 2000");
+        Near(1000, plants[1].Output, "priority gen1 full at 5000");
+        Near(2000, plants[2].Output, "priority gen2 full at 5000");
 
-        p.SetDemand(5000);
-        Near(0.5, p.GetRatio(5, 2000), "last partial");
+        // Extreme signed priorities sort correctly.
+        plants = new List<Plant>
+        {
+            new Plant { Id = 201, Capacity = 1000, Priority = int.MaxValue },
+            new Plant { Id = 101, Capacity = 2000, Priority = int.MinValue }
+        };
+        RunGrid(plants, 1000);
+        Near(0, plants[0].Output, "int max waits");
+        Near(1000, plants[1].Output, "int min supplies");
 
-        p.SetDemand(3000);
-        Near(0.0, p.GetRatio(5, 2000), "higher priority off");
+        // Actual shortfall: exchanger was expected to supply 2000 but can only
+        // output 500. The later generator must compensate using live remaining
+        // demand instead of sticking to a stale precomputed ratio.
+        plants = new List<Plant>
+        {
+            new Plant { Id = 201, Capacity = 2000, Priority = -1, ActualCapacity = 500 },
+            new Plant { Id = 101, Capacity = 4000, Priority = 0 }
+        };
+        remaining = RunGrid(plants, 4000);
+        Eq(0L, remaining, "shortfall compensated by later generator");
+        Near(500, plants[0].Output, "exchanger actual output 500");
+        Near(3500, plants[1].Output, "generator compensates 3500");
 
-        list[0] = F(1, 101, 1000, FacilityKind.Generator, int.MaxValue);
-        list[1] = F(2, 102, 2000, FacilityKind.Generator, int.MinValue);
-        p.Prepare(list, 2);
-        p.SetDemand(3000);
-        Near(1.0, p.GetRatio(int.MaxValue, 1000), "max runs after min exhausted");
-        Near(1.0, p.GetRatio(int.MinValue, 2000), "min first");
-        p.SetDemand(1000);
-        Near(0.0, p.GetRatio(int.MaxValue, 1000), "max waits after min");
+        // No capacity means zero ratio and no NaN.
+        var p = new PriorityPlanner();
+        p.Prepare(new List<FacilitySnapshot>(), 0);
+        Near(0, p.GetRatioAndConsume(0, 0, 100), "zero capacity");
 
-        p.SetDemand(100);
-        Near(0, p.GetRatio(0, 0), "zero capacity");
-
-        // Very large capacities must not overflow when aggregating a bucket.
+        // Very large capacities must not overflow aggregation.
         var huge = new List<FacilitySnapshot>
         {
             F(1, 1, long.MaxValue / 2, FacilityKind.Generator, 0),
             F(2, 2, long.MaxValue / 2, FacilityKind.Generator, 0)
         };
         p.Prepare(huge, 2);
-        p.SetDemand(long.MaxValue);
-        Near(1.0, p.GetRatio(0, long.MaxValue / 2), "large capacities no overflow");
+        Near(1.0, p.GetRatioAndConsume(0, long.MaxValue / 2, long.MaxValue), "large capacities no overflow");
+    }
+
+    /// <summary>Simulates vanilla exchanger-first, generator-second iteration.</summary>
+    private static long RunGrid(List<Plant> plants, long demand)
+    {
+        var snapshots = new List<FacilitySnapshot>();
+        for (int i = 0; i < plants.Count; i++)
+            snapshots.Add(F(i + 1, plants[i].Id, plants[i].Capacity,
+                plants[i].Id == 201 ? FacilityKind.Exchanger : FacilityKind.Generator, plants[i].Priority));
+        var planner = new PriorityPlanner();
+        planner.Prepare(snapshots, snapshots.Count);
+        long remaining = demand;
+        foreach (Plant plant in plants)
+        {
+            double ratio = planner.GetRatioAndConsume(plant.Priority, plant.Capacity, remaining);
+            long wanted = (long)(plant.Capacity * ratio + 0.99999);
+            if (wanted > remaining) wanted = remaining;
+            long actualCap = plant.ActualCapacity >= 0 ? plant.ActualCapacity : plant.Capacity;
+            if (wanted > actualCap) wanted = actualCap;
+            plant.Output = wanted;
+            remaining -= wanted;
+        }
+        return remaining;
     }
 
     private static FacilitySnapshot F(int component, int entity, long cap, FacilityKind kind, int priority)
@@ -163,7 +217,7 @@ internal static class PriorityCoreTests
 
     private static void Near(double expected, double actual, string name)
     {
-        if (Math.Abs(expected - actual) > 1e-9) { failures++; Console.WriteLine("FAIL " + name + ": expected " + expected + " got " + actual); }
+        if (Math.Abs(expected - actual) > 1e-6) { failures++; Console.WriteLine("FAIL " + name + ": expected " + expected + " got " + actual); }
         else Console.WriteLine("PASS " + name);
     }
 

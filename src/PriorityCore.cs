@@ -10,7 +10,6 @@ namespace DspPowerPriority
         Exchanger = 2
     }
 
-    /// <summary>Describes one facility to the simulation-independent priority planner.</summary>
     public struct FacilitySnapshot
     {
         public int ComponentId;
@@ -34,93 +33,91 @@ namespace DspPowerPriority
     }
 
     /// <summary>
-    /// Demand-first, capacity-proportional dispatch for one network and one stage.
-    /// Lower integer values run first. No Unity dependencies.
+    /// Dynamic remaining-capacity planner for one network. Lower signed integers
+    /// run first. At each facility it reserves capacity for unprocessed higher-
+    /// priority facilities, then shares the available budget within its own
+    /// priority bucket. This works even though vanilla always visits exchangers
+    /// before generators, regardless of the user's cross-kind ordering.
     /// </summary>
     public sealed class PriorityPlanner
     {
-        private readonly struct Bucket : IComparable<Bucket>
-        {
-            public readonly int Priority;
-            public readonly long Capacity;
-
-            public Bucket(int priority, long capacity)
-            {
-                Priority = priority;
-                Capacity = capacity;
-            }
-
-            public int CompareTo(Bucket other)
-            {
-                return Priority.CompareTo(other.Priority);
-            }
-        }
-
-        private readonly List<Bucket> buckets = new List<Bucket>(64);
-        private readonly Dictionary<int, long> capacityByPriority = new Dictionary<int, long>(64);
-        private readonly Dictionary<int, double> ratios = new Dictionary<int, double>(64);
-        private long pendingDemand;
+        private readonly List<int> sortedPriorities = new List<int>(32);
+        private readonly Dictionary<int, long> remainingCapacity = new Dictionary<int, long>(32);
 
         public PriorityPlanner(Dictionary<long, int> ignored = null)
         {
         }
 
-        public long PendingDemand
-        {
-            get { return pendingDemand; }
-            set { pendingDemand = value > 0 ? value : 0; }
-        }
-
         public void Prepare(IList<FacilitySnapshot> facilities, int count)
         {
-            buckets.Clear();
-            capacityByPriority.Clear();
-            ratios.Clear();
+            sortedPriorities.Clear();
+            remainingCapacity.Clear();
             if (facilities == null || count <= 0) return;
 
+            var totals = new Dictionary<int, long>(32);
             for (int i = 0; i < count; i++)
             {
                 FacilitySnapshot f = facilities[i];
                 if (f.Capacity <= 0) continue;
                 long old;
-                capacityByPriority.TryGetValue(f.Priority, out old);
+                totals.TryGetValue(f.Priority, out old);
                 long sum = old > long.MaxValue - f.Capacity ? long.MaxValue : old + f.Capacity;
-                capacityByPriority[f.Priority] = sum;
+                totals[f.Priority] = sum;
             }
-            foreach (var kv in capacityByPriority) buckets.Add(new Bucket(kv.Key, kv.Value));
-            buckets.Sort();
-        }
-
-        /// <summary>Computes all bucket ratios for the demand at this dispatch stage.</summary>
-        public void SetDemand(long demand)
-        {
-            pendingDemand = demand > 0 ? demand : 0;
-            ratios.Clear();
-            long remaining = pendingDemand;
-            for (int i = 0; i < buckets.Count; i++)
+            foreach (var kv in totals)
             {
-                Bucket b = buckets[i];
-                double ratio;
-                if (remaining <= 0 || b.Capacity <= 0) ratio = 0;
-                else if (remaining >= b.Capacity)
-                {
-                    ratio = 1.0;
-                    remaining -= b.Capacity;
-                }
-                else
-                {
-                    ratio = (double)remaining / b.Capacity;
-                    remaining = 0;
-                }
-                ratios[b.Priority] = ratio;
+                sortedPriorities.Add(kv.Key);
+                remainingCapacity[kv.Key] = kv.Value;
             }
+            sortedPriorities.Sort();
         }
 
-        public double GetRatio(int priority, long capacity)
+        /// <summary>
+        /// Returns the current facility's ratio and removes its capacity from the
+        /// unprocessed set. <paramref name="remainingDemand"/> is vanilla's live
+        /// allocation budget immediately before this facility is paid, so actual
+        /// shortfalls (empty batteries, fuel changes, etc.) are compensated by
+        /// later facilities.
+        /// </summary>
+        public double GetRatioAndConsume(int priority, long facilityCapacity, long remainingDemand)
         {
-            if (capacity <= 0 || pendingDemand <= 0) return 0;
+            if (facilityCapacity <= 0 || remainingDemand <= 0)
+            {
+                Consume(priority, facilityCapacity);
+                return 0;
+            }
+
+            long higherCapacity = 0;
+            for (int i = 0; i < sortedPriorities.Count; i++)
+            {
+                int p = sortedPriorities[i];
+                if (p >= priority) break;
+                long c;
+                if (remainingCapacity.TryGetValue(p, out c) && c > 0)
+                    higherCapacity = higherCapacity > long.MaxValue - c ? long.MaxValue : higherCapacity + c;
+            }
+
+            long available = remainingDemand > higherCapacity ? remainingDemand - higherCapacity : 0;
+            long sameCapacity;
+            if (!remainingCapacity.TryGetValue(priority, out sameCapacity) || sameCapacity <= 0)
+                sameCapacity = facilityCapacity;
+
             double ratio;
-            return ratios.TryGetValue(priority, out ratio) ? Math.Max(0.0, Math.Min(1.0, ratio)) : 0;
+            if (available <= 0) ratio = 0;
+            else if (available >= sameCapacity) ratio = 1.0;
+            else ratio = Math.Max(0.0, Math.Min(1.0, (double)available / sameCapacity));
+
+            Consume(priority, facilityCapacity);
+            return ratio;
+        }
+
+        private void Consume(int priority, long capacity)
+        {
+            if (capacity <= 0) return;
+            long current;
+            if (!remainingCapacity.TryGetValue(priority, out current)) current = capacity;
+            long next = current > capacity ? current - capacity : 0;
+            remainingCapacity[priority] = next;
         }
     }
 
@@ -131,8 +128,6 @@ namespace DspPowerPriority
 
         public static long MakeKey(FacilityKind kind, int entityId)
         {
-            // Entity ids and prototype ids are positive ints. Widen before shifting so
-            // generator/exchanger keys can never collide at the sign bit.
             return ((long)(byte)kind << 32) ^ (uint)entityId;
         }
 

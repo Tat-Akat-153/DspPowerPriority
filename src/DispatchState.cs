@@ -68,18 +68,18 @@ namespace DspPowerPriority
             s.Prepared = false;
         }
 
-        public static double GetGeneratorRatio(double vanillaRatio, PowerSystem ps, ref PowerGeneratorComponent g)
+        public static double GetGeneratorRatio(double vanillaRatio, PowerSystem ps, ref PowerGeneratorComponent g, long remainingDemand)
         {
-            return GetRatio(vanillaRatio, ps, g.entityId, g.networkId, g.capacityCurrentTick, FacilityKind.Generator);
+            return GetRatio(vanillaRatio, ps, g.entityId, g.networkId, g.capacityCurrentTick, FacilityKind.Generator, remainingDemand);
         }
 
-        public static double GetExchangerRatio(double vanillaRatio, PowerSystem ps, ref PowerExchangerComponent e)
+        public static double GetExchangerRatio(double vanillaRatio, PowerSystem ps, ref PowerExchangerComponent e, long remainingDemand)
         {
-            return GetRatio(vanillaRatio, ps, e.entityId, e.networkId, e.capsCurrentTick, FacilityKind.Exchanger);
+            return GetRatio(vanillaRatio, ps, e.entityId, e.networkId, e.capsCurrentTick, FacilityKind.Exchanger, remainingDemand);
         }
 
         private static double GetRatio(double vanillaRatio, PowerSystem ps, int entityId,
-            int networkId, long capacity, FacilityKind kind)
+            int networkId, long capacity, FacilityKind kind, long remainingDemand)
         {
             DispatchState s = Current;
             if (!Plugin.DispatchPatchHealthy || !Plugin.ModEnabled || s.PowerSystem != ps || capacity <= 0) return vanillaRatio;
@@ -90,7 +90,7 @@ namespace DspPowerPriority
                 int planetId = ps.factory != null ? ps.factory.planetId : (ps.planet != null ? ps.planet.id : 0);
                 int protoId = GetProtoId(ps, entityId);
                 int priority = Plugin.Store.Get(planetId, kind, entityId, protoId);
-                return s.Planner.GetRatio(priority, capacity);
+                return s.Planner.GetRatioAndConsume(priority, capacity, remainingDemand);
             }
             catch (Exception ex)
             {
@@ -131,15 +131,21 @@ namespace DspPowerPriority
                 int id = generators[i];
                 if (id <= 0 || id >= ps.genPool.Length) continue;
                 ref PowerGeneratorComponent g = ref ps.genPool[id];
-                if (g.id == id && g.capacityCurrentTick > 0)
+                if (g.id == id && g.capacityCurrentTick > 0 && HasUsableFuel(ref g))
                     Add(s, ps, planetId, g.entityId, id, g.networkId, g.capacityCurrentTick, FacilityKind.Generator);
             }
 
             s.Planner = new PriorityPlanner();
             s.Planner.Prepare(s.Facilities, s.Facilities.Count);
-            s.Planner.SetDemand(s.Demand);
             s.NetworkId = networkId;
             s.Prepared = true;
+        }
+
+        private static bool HasUsableFuel(ref PowerGeneratorComponent g)
+        {
+            // fuelMask == 0 marks renewable / ray-receiver style generators.
+            if (g.fuelMask <= 0) return true;
+            return g.fuelCount > 0 || g.fuelId > 0 || g.curFuelId > 0 || g.fuelEnergy > 0;
         }
 
         private static void Add(DispatchState s, PowerSystem ps, int planetId, int entityId,

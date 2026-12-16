@@ -180,7 +180,7 @@ namespace DspPowerPriority
                 new CodeInstruction(OpCodes.Ldarg_0),
                 new CodeInstruction(OpCodes.Ldfld, pool),
                 new CodeInstruction(site.ComponentLoad.opcode, site.ComponentLoad.operand),
-                new CodeInstruction(OpCodes.Ldelema, componentType),
+                new CodeInstruction(code[site.DemandLoad].opcode, code[site.DemandLoad].operand),
                 new CodeInstruction(OpCodes.Call, getter)
             };
             MoveLabelsAndBlocks(original, replacement[0]);
