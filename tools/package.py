@@ -17,7 +17,7 @@ def validate():
     info = json.loads((ROOT / "info.json").read_text(encoding="utf-8"))
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
     assert info["author"] == "Tat-Akat-153"
-    assert info["version"] == manifest["version_number"] == "1.0.1"
+    assert info["version"] == manifest["version_number"] == "1.0.2"
     assert info["guid"] == "tat.akat153.dsppowerpriority"
     assert info["description"] and info["description_zh"] and info["description_en"]
     assert info["entry"].endswith("DspPowerPriority.dll")

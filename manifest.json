@@ -1,6 +1,6 @@
 {
   "name": "DspPowerPriority",
-  "version_number": "1.0.1",
+  "version_number": "1.0.2",
   "website_url": "https://github.com/Tat-Akat-153/DspPowerPriority",
   "description": "Per-generator and energy-exchanger signed integer priorities, planet-wide batch tools and save persistence. 发电站/能量枢纽整数优先级与同星球批量设置。",
   "dependencies": [

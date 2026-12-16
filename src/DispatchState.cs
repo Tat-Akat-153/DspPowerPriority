@@ -131,7 +131,9 @@ namespace DspPowerPriority
                 int id = generators[i];
                 if (id <= 0 || id >= ps.genPool.Length) continue;
                 ref PowerGeneratorComponent g = ref ps.genPool[id];
-                if (g.id == id && g.capacityCurrentTick > 0 && HasUsableFuel(ref g))
+                // productId != 0 units use a separate special-production path and
+                // do not enter vanilla's final GenEnergyByFuel allocation block.
+                if (g.id == id && g.productId == 0 && g.capacityCurrentTick > 0 && HasUsableFuel(ref g))
                     Add(s, ps, planetId, g.entityId, id, g.networkId, g.capacityCurrentTick, FacilityKind.Generator);
             }
 

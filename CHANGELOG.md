@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## [1.0.2] - 2026-12-17
+
+### Fixed
+
+- Excluded special `productId != 0` production-path generators from the ordinary reservation plan, matching vanilla's final allocation loop exactly.
+- Validated the real Harmony transpiler against the game's `PowerSystem.GameTick`: both exchanger and generator initializers and ratio wrappers are emitted correctly.
+
 ## [1.0.1] - 2026-12-17
 
 ### Fixed
