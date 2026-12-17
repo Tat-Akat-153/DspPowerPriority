@@ -400,6 +400,7 @@ namespace DspPowerPriority
             if (i.opcode == OpCodes.Ldloc_2 || i.opcode == OpCodes.Stloc_2) return 2;
             if (i.opcode == OpCodes.Ldloc_3 || i.opcode == OpCodes.Stloc_3) return 3;
             if (i.operand is LocalBuilder b) return b.LocalIndex;
+            if (i.operand is LocalVariableInfo v) return v.LocalIndex;
             if (i.operand is byte) return (byte)i.operand;
             if (i.operand is ushort) return (ushort)i.operand;
             if (i.operand is int) return (int)i.operand;
