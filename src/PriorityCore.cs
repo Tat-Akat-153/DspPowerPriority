@@ -42,7 +42,10 @@ namespace DspPowerPriority
     public sealed class PriorityPlanner
     {
         private readonly List<int> sortedPriorities = new List<int>(32);
+        private readonly Dictionary<int, int> priorityIndexes = new Dictionary<int, int>(32);
         private readonly Dictionary<int, long> remainingCapacity = new Dictionary<int, long>(32);
+        private long[] segmentTree = new long[64];
+        private int segmentBase;
 
         public PriorityPlanner(Dictionary<long, int> ignored = null)
         {
@@ -51,6 +54,7 @@ namespace DspPowerPriority
         public void Prepare(IList<FacilitySnapshot> facilities, int count)
         {
             sortedPriorities.Clear();
+            priorityIndexes.Clear();
             remainingCapacity.Clear();
             if (facilities == null || count <= 0) return;
 
@@ -70,6 +74,48 @@ namespace DspPowerPriority
                 remainingCapacity[kv.Key] = kv.Value;
             }
             sortedPriorities.Sort();
+            segmentBase = 1;
+            while (segmentBase < sortedPriorities.Count) segmentBase <<= 1;
+            int treeSize = segmentBase << 1;
+            if (segmentTree.Length < treeSize) segmentTree = new long[treeSize];
+            else Array.Clear(segmentTree, 0, treeSize);
+            for (int i = 0; i < sortedPriorities.Count; i++)
+            {
+                priorityIndexes[sortedPriorities[i]] = i;
+                segmentTree[segmentBase + i] = remainingCapacity[sortedPriorities[i]];
+            }
+            for (int i = segmentBase - 1; i > 0; i--)
+                segmentTree[i] = SaturatingAdd(segmentTree[i << 1], segmentTree[i << 1 | 1]);
+        }
+
+        private long QueryHigherCapacity(int priorityIndex)
+        {
+            // Sum leaves [0, priorityIndex), i.e. strictly higher priority values.
+            long sum = 0;
+            int left = segmentBase;
+            int right = segmentBase + priorityIndex;
+            while (left < right)
+            {
+                if ((left & 1) != 0) sum = SaturatingAdd(sum, segmentTree[left++]);
+                if ((right & 1) != 0) sum = SaturatingAdd(sum, segmentTree[--right]);
+                left >>= 1;
+                right >>= 1;
+            }
+            return sum;
+        }
+
+        private void UpdateBucket(int priorityIndex, long value)
+        {
+            int node = segmentBase + priorityIndex;
+            segmentTree[node] = Math.Max(0, value);
+            for (node >>= 1; node > 0; node >>= 1)
+                segmentTree[node] = SaturatingAdd(segmentTree[node << 1], segmentTree[node << 1 | 1]);
+        }
+
+        private static long SaturatingAdd(long a, long b)
+        {
+            if (a <= 0 || b <= 0) return Math.Max(0, a + b);
+            return a > long.MaxValue - b ? long.MaxValue : a + b;
         }
 
         /// <summary>
@@ -87,15 +133,9 @@ namespace DspPowerPriority
                 return 0;
             }
 
-            long higherCapacity = 0;
-            for (int i = 0; i < sortedPriorities.Count; i++)
-            {
-                int p = sortedPriorities[i];
-                if (p >= priority) break;
-                long c;
-                if (remainingCapacity.TryGetValue(p, out c) && c > 0)
-                    higherCapacity = higherCapacity > long.MaxValue - c ? long.MaxValue : higherCapacity + c;
-            }
+            int priorityIndex;
+            if (!priorityIndexes.TryGetValue(priority, out priorityIndex)) priorityIndex = 0;
+            long higherCapacity = QueryHigherCapacity(priorityIndex);
 
             long available = remainingDemand > higherCapacity ? remainingDemand - higherCapacity : 0;
             long sameCapacity;
@@ -118,6 +158,8 @@ namespace DspPowerPriority
             if (!remainingCapacity.TryGetValue(priority, out current)) current = capacity;
             long next = current > capacity ? current - capacity : 0;
             remainingCapacity[priority] = next;
+            int index;
+            if (priorityIndexes.TryGetValue(priority, out index)) UpdateBucket(index, next);
         }
     }
 

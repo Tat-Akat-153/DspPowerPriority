@@ -1,7 +1,7 @@
 # DSP Power Priority / 戴森球计划：电力调度优先级
 
 **作者 / Author:** [Tat-Akat-153](https://github.com/Tat-Akat-153)  
-**版本 / Version:** 1.0.5  
+**版本 / Version:** 1.1.0  
 **加载器 / Loader:** BepInEx 5.4.17+（5.x）  
 **游戏 / Game:** Dyson Sphere Program / 戴森球计划  
 **许可证 / License:** MIT
@@ -145,6 +145,7 @@ BepInEx 配置中的默认值是全局初始值：
 ## 兼容性 / Compatibility
 
 - 编译参考版本：DysonSphereProgram.GameLibs `0.10.35.29659-r.0`。
+- **验证范围**：Release 编译、核心调度/随机顺序/存档测试已通过；当前构建环境没有 Windows 游戏本体，因此未进行实机启动和画面操作验证。NuGet 游戏参考程序集的 `GameTick` 只有方法占位体，真实 IL 结构检查会在游戏内打补丁前执行。
 - 使用签名识别 `PowerSystem.GameTick` 中发电站与能量枢纽的最终分配点，不使用固定 IL 偏移。
 - 与 LDBTool、CommonAPI、DSPModSave **无硬依赖**。
 - 若其他模组只是增量修改同一方法，Harmony 通常可以共同工作。

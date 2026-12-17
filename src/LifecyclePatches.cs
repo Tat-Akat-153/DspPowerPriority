@@ -49,6 +49,37 @@ namespace DspPowerPriority
             if (__result) RotateSavedAutosaves();
         }
 
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(GameSave), "SaveAsLastExit")]
+        private static void LastExitPostfix(bool __result)
+        {
+            if (!__result) return;
+            try
+            {
+                Plugin.Store.Export(GameSave.LastExit);
+                currentSaveName = GameSave.LastExit;
+            }
+            catch (Exception ex) { Plugin.LogWarning("Last-exit priority save failed: " + ex.Message); }
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(GameSave), "AutoSaveAfterErrored")]
+        private static void ErroredAutoSavePostfix(bool __result)
+        {
+            if (!__result) return;
+            try { Plugin.Store.Export(GameSave.AutoSaveErrored); }
+            catch (Exception ex) { Plugin.LogWarning("Errored autosave priority save failed: " + ex.Message); }
+        }
+
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(GameSave), "LoadCurrentGame")]
+        private static void LoadCurrentGamePrefix()
+        {
+            // Never let a failed load leave the previous save's priorities active.
+            currentSaveName = null;
+            Plugin.Store.Clear();
+        }
+
         private static void RotateSavedAutosaves()
         {
             // SaveCurrentGame(AutoSaveTmp) writes the new .dpprio before vanilla
@@ -97,6 +128,8 @@ namespace DspPowerPriority
             try
             {
                 if (__instance == null || __instance.entityPool == null || id <= 0 || id >= __instance.entityPool.Length) return;
+                EntityData entity = __instance.entityPool[id];
+                if (entity.id != id) return;
                 // Entity ids are recycled. Remove both possible kind keys; this is
                 // harmless for ordinary buildings and avoids stale inherited values.
                 Plugin.Store.Remove(__instance.planetId, FacilityKind.Generator, id);
@@ -113,7 +146,11 @@ namespace DspPowerPriority
             {
                 if (__instance != null && __instance.fileInfo != null)
                 {
-                    string name = Path.GetFileNameWithoutExtension(__instance.fileInfo.Name);
+                    string name = __instance.fileInfo.Name;
+                    if (name.EndsWith(".save", StringComparison.OrdinalIgnoreCase))
+                        name = name.Substring(0, name.Length - 5);
+                    else
+                        name = Path.GetFileNameWithoutExtension(name);
                     Plugin.Store.Delete(name);
                 }
             }

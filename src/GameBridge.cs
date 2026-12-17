@@ -85,7 +85,7 @@ namespace DspPowerPriority
                 if (!w.active || w.generatorId <= 0 || w.powerSystem == null) return false;
                 int id = w.generatorId;
                 PowerGeneratorComponent[] pool = w.powerSystem.genPool;
-                if (id >= pool.Length || pool[id].id != id) return false;
+                if (id <= 0 || id >= pool.Length || pool[id].id != id || pool[id].entityId <= 0) return false;
                 ref PowerGeneratorComponent g = ref pool[id];
                 facility = CreateGenerator(w.factory, w.powerSystem, id, ref g);
                 return true;
@@ -104,7 +104,7 @@ namespace DspPowerPriority
                 if (!w.active || w.exchangerId <= 0 || w.powerSystem == null) return false;
                 int id = w.exchangerId;
                 PowerExchangerComponent[] pool = w.powerSystem.excPool;
-                if (id >= pool.Length || pool[id].id != id) return false;
+                if (id <= 0 || id >= pool.Length || pool[id].id != id || pool[id].entityId <= 0) return false;
                 ref PowerExchangerComponent e = ref pool[id];
                 facility = CreateExchanger(w.factory, w.powerSystem, id, ref e);
                 return true;
@@ -176,8 +176,10 @@ namespace DspPowerPriority
 
         public static string FormatPower(long energyPerTick)
         {
-            // DSP uses 60 simulation ticks per second and displays kW/MW/GW.
-            double watts = energyPerTick * 60.0;
+            // Power component capacities use the game's internal milli-kW-like
+            // integer scale. Vanilla's generator window divides by 5 and then
+            // formats kW; keep the same display convention.
+            double watts = energyPerTick / 5.0;
             if (Math.Abs(watts) >= 1e9) return (watts / 1e9).ToString("0.##") + " GW";
             if (Math.Abs(watts) >= 1e6) return (watts / 1e6).ToString("0.##") + " MW";
             if (Math.Abs(watts) >= 1e3) return (watts / 1e3).ToString("0.##") + " kW";

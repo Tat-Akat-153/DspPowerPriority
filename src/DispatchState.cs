@@ -61,11 +61,16 @@ namespace DspPowerPriority
         private static void BeginNetwork(PowerSystem ps, int networkId, long demand)
         {
             DispatchState s = Current;
-            if (s.PowerSystem != ps) return;
+            if (s.PowerSystem != ps)
+            {
+                s.Begin(ps);
+            }
             if (s.Prepared && s.NetworkId == networkId) return;
             s.NetworkId = networkId;
             s.Demand = demand > 0 ? demand : 0;
             s.Prepared = false;
+            s.Planner = null;
+            s.Facilities.Clear();
         }
 
         public static double GetGeneratorRatio(double vanillaRatio, PowerSystem ps, ref PowerGeneratorComponent g, long remainingDemand)
@@ -82,9 +87,13 @@ namespace DspPowerPriority
             int networkId, long capacity, FacilityKind kind, long remainingDemand)
         {
             DispatchState s = Current;
-            if (!Plugin.DispatchPatchHealthy || !Plugin.ModEnabled || s.PowerSystem != ps || capacity <= 0) return vanillaRatio;
+            if (!Plugin.DispatchPatchHealthy || !Plugin.ModEnabled || capacity <= 0) return vanillaRatio;
             try
             {
+                // PowerSystem.GameTick may dispatch networks on worker threads.
+                // ThreadStatic state starts empty there, so initialize lazily
+                // instead of requiring the main-thread prefix to have run.
+                if (s.PowerSystem != ps) s.Begin(ps);
                 EnsurePrepared(ps, networkId);
                 if (!s.Prepared || s.Planner == null) return vanillaRatio;
                 int planetId = ps.factory != null ? ps.factory.planetId : (ps.planet != null ? ps.planet.id : 0);

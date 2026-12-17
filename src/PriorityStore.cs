@@ -259,6 +259,8 @@ namespace DspPowerPriority
                     r.ReadInt32(); // legacy global default; live values come from BepInEx config
                     r.ReadInt32(); // legacy generator default
                     r.ReadInt32(); // legacy exchanger default
+                    long totalValues = 0;
+                    long totalDefaults = 0;
                     int planetCount = r.ReadInt32();
                     if (planetCount < 0 || planetCount > 100000) throw new InvalidDataException("Bad planet count");
                     for (int i = 0; i < planetCount; i++)
@@ -267,7 +269,8 @@ namespace DspPowerPriority
                         if (planetId <= 0) throw new InvalidDataException("Bad planet id");
                         PlanetPriorities p = GetPlanet(planetId, true);
                         int count = r.ReadInt32();
-                        if (count < 0 || count > 2000000) throw new InvalidDataException("Bad entity count");
+                        totalValues += count;
+                        if (count < 0 || count > 2000000 || totalValues > 5000000) throw new InvalidDataException("Bad entity count");
                         for (int j = 0; j < count; j++)
                         {
                             long key = r.ReadInt64();
@@ -275,7 +278,8 @@ namespace DspPowerPriority
                             p.Values[key] = value;
                         }
                         int defaults = r.ReadInt32();
-                        if (defaults < 0 || defaults > 100000) throw new InvalidDataException("Bad defaults count");
+                        totalDefaults += defaults;
+                        if (defaults < 0 || defaults > 100000 || totalDefaults > 500000) throw new InvalidDataException("Bad defaults count");
                         for (int j = 0; j < defaults; j++)
                         {
                             long key = r.ReadInt64();

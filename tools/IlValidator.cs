@@ -6,45 +6,129 @@ using Mono.Cecil.Cil;
 
 public static class IlValidator
 {
+    /// <summary>
+    /// Validates the shape of a real shipping Assembly-CSharp.dll. BepInEx
+    /// GameLibs reference assemblies often contain only throw-null bodies; in
+    /// that case compile-time API checks are still useful but IL validation is
+    /// reported as SKIP, not as a successful compatibility test.
+    /// </summary>
     public static int Main(string[] args)
     {
         try
         {
             string path = args[0];
-            var asm = AssemblyDefinition.ReadAssembly(path);
-            var ps = asm.MainModule.Types.First(t => t.FullName == "PowerSystem");
-            var tick = ps.Methods.First(m => m.Name == "GameTick");
-            Console.WriteLine("GameTick IL instructions: " + tick.Body.Instructions.Count);
-            int gen = tick.Body.Instructions.Count(i => i.OpCode == OpCodes.Call && i.Operand is MethodReference m && m.Name == "GenEnergyByFuel");
-            int exc = tick.Body.Instructions.Count(i => i.OpCode == OpCodes.Call && i.Operand is MethodReference m && m.Name == "OutputUpdate");
-            int cap = tick.Body.Instructions.Count(i => i.OpCode == OpCodes.Ldfld && i.Operand is FieldReference f && f.Name == "capacityCurrentTick");
-            int ecap = tick.Body.Instructions.Count(i => i.OpCode == OpCodes.Ldfld && i.Operand is FieldReference f && f.Name == "capsCurrentTick");
+            using var asm = AssemblyDefinition.ReadAssembly(path);
+            var ps = FindType(asm.MainModule, "PowerSystem");
+            if (ps == null) return Fail("PowerSystem type not found");
+            var tick = ps.Methods.FirstOrDefault(m => m.Name == "GameTick" && m.Parameters.Count >= 3);
+            if (tick == null) return Fail("PowerSystem.GameTick not found");
+            if (!tick.HasBody || tick.Body.Instructions.Count <= 4)
+            {
+                Console.WriteLine("SKIP: reference assembly has no real GameTick body (" +
+                    (tick.Body?.Instructions.Count ?? 0) + " instructions). Compile API only.");
+                return 0;
+            }
+
+            var ins = tick.Body.Instructions;
+            int gen = CountCalls(ins, "GenEnergyByFuel");
+            int exc = CountCalls(ins, "OutputUpdate");
+            int cap = CountFieldLoads(ins, "capacityCurrentTick");
+            int ecap = CountFieldLoads(ins, "capsCurrentTick");
+            Console.WriteLine("GameTick IL instructions: " + ins.Count);
             Console.WriteLine("GenEnergyByFuel calls: " + gen + "; OutputUpdate calls: " + exc);
             Console.WriteLine("capacityCurrentTick loads: " + cap + "; capsCurrentTick loads: " + ecap);
-            if (gen != 1 || exc != 1) return 2;
+            if (gen < 1 || exc < 1) return Fail("expected generator and exchanger output calls");
 
-            int ratioPatterns = 0;
-            for (int i = 0; i + 10 < tick.Body.Instructions.Count; i++)
+            int genSites = 0, excSites = 0;
+            for (int i = 0; i < ins.Count; i++)
             {
-                var b = tick.Body.Instructions[i + 1];
-                if (b.OpCode == OpCodes.Ldfld && b.Operand is FieldReference fr &&
-                    (fr.Name == "capacityCurrentTick" || fr.Name == "capsCurrentTick"))
-                {
-                    var slice = string.Join(" | ", tick.Body.Instructions.Skip(Math.Max(0, i - 4)).Take(16).Select(x => x.OpCode.Name));
-                    if (slice.Contains("conv.r8") && slice.Contains("mul") && slice.Contains("conv.i8"))
-                    {
-                        ratioPatterns++;
-                        Console.WriteLine("RATIO SITE near IL_" + b.Offset.ToString("X4") + ": " + slice);
-                    }
-                }
+                if (!IsCapacityField(ins[i], "capacityCurrentTick") &&
+                    !IsCapacityField(ins[i], "capsCurrentTick")) continue;
+                bool generator = IsCapacityField(ins[i], "capacityCurrentTick");
+                if (!LooksLikeAllocation(ins, i)) continue;
+                if (generator) genSites++; else excSites++;
+                Console.WriteLine((generator ? "GEN" : "EXC") + " ALLOCATION near IL_" +
+                    ins[i].Offset.ToString("X4"));
             }
-            Console.WriteLine("Ratio allocation sites found: " + ratioPatterns);
-            return ratioPatterns >= 2 ? 0 : 3;
+            Console.WriteLine("Allocation patterns: generator=" + genSites + ", exchanger=" + excSites);
+            if (genSites < 1 || excSites < 1) return Fail("final ratio/capacity allocation pattern not found");
+
+            // Verify all target methods/fields used by the patch resolve in this
+            // exact assembly. This catches game updates before a release is cut.
+            RequireField(ps, "genPool");
+            RequireField(ps, "excPool");
+            var genType = FindType(asm.MainModule, "PowerGeneratorComponent");
+            var excType = FindType(asm.MainModule, "PowerExchangerComponent");
+            if (genType == null || excType == null) return Fail("component types missing");
+            RequireField(genType, "capacityCurrentTick");
+            RequireField(genType, "networkId");
+            RequireField(genType, "entityId");
+            RequireMethod(genType, "GenEnergyByFuel");
+            RequireField(excType, "capsCurrentTick");
+            RequireField(excType, "networkId");
+            RequireField(excType, "entityId");
+            RequireMethod(excType, "OutputUpdate");
+            Console.WriteLine("PASS: dispatch API and allocation IL shape validated.");
+            return 0;
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine(ex);
             return 1;
         }
+    }
+
+    private static TypeDefinition FindType(ModuleDefinition module, string name)
+    {
+        return module.Types.FirstOrDefault(t => t.FullName == name) ??
+            module.GetTypes().FirstOrDefault(t => t.FullName == name);
+    }
+
+    private static int CountCalls(IEnumerable<Instruction> ins, string name)
+    {
+        return ins.Count(i => (i.OpCode == OpCodes.Call || i.OpCode == OpCodes.Callvirt) &&
+            i.Operand is MethodReference m && m.Name == name);
+    }
+
+    private static int CountFieldLoads(IEnumerable<Instruction> ins, string name)
+    {
+        return ins.Count(i => IsCapacityField(i, name));
+    }
+
+    private static bool IsCapacityField(Instruction i, string name)
+    {
+        return i.OpCode == OpCodes.Ldfld && i.Operand is FieldReference f && f.Name == name;
+    }
+
+    private static bool LooksLikeAllocation(IList<Instruction> ins, int capacityIndex)
+    {
+        bool conv = false, mul = false, round = false, convInt = false;
+        for (int i = capacityIndex + 1; i < ins.Count && i <= capacityIndex + 12; i++)
+        {
+            if (ins[i].OpCode == OpCodes.Conv_R8) conv = true;
+            else if (ins[i].OpCode == OpCodes.Mul && conv) mul = true;
+            else if (ins[i].OpCode == OpCodes.Ldc_R8 && mul)
+            {
+                if (ins[i].Operand is double d && Math.Abs(d - 0.99999) < 1e-8) round = true;
+            }
+            else if (ins[i].OpCode == OpCodes.Conv_I8 && round) convInt = true;
+        }
+        return mul && round && convInt;
+    }
+
+    private static void RequireField(TypeDefinition type, string name)
+    {
+        if (!type.Fields.Any(f => f.Name == name)) throw new MissingFieldException(type.FullName, name);
+    }
+
+    private static void RequireMethod(TypeDefinition type, string name)
+    {
+        if (!type.Methods.Any(m => m.Name == name)) throw new MissingMethodException(type.FullName, name);
+    }
+
+    private static int Fail(string message)
+    {
+        Console.Error.WriteLine("FAIL: " + message);
+        return 3;
     }
 }

@@ -1,8 +1,8 @@
 {
   "name": "DspPowerPriority",
   "displayName": "电力调度优先级 / Power Dispatch Priority",
-  "version": "1.0.5",
-  "version_number": "1.0.5",
+  "version": "1.1.0",
+  "version_number": "1.1.0",
   "author": "Tat-Akat-153",
   "authors": [
     "Tat-Akat-153"
@@ -89,9 +89,17 @@
     "manual": "Extract the package into Dyson Sphere Program/BepInEx/plugins/ so that DspPowerPriority.dll is inside BepInEx/plugins/DspPowerPriority/.",
     "thunderstore": "Install with a Thunderstore-compatible mod manager. Only BepInEx 5.x is required."
   },
+  "validation": {
+    "build": "Release, 0 warnings, 0 errors",
+    "core_tests": "passed, including 300 randomized dispatch scenarios and save round-trips",
+    "il_validation": "GameLibs 0.10.35.29659-r.0 contains reference-only method bodies; compile API validated, runtime pattern check occurs on game startup",
+    "in_game_tested": false,
+    "fallback": "Vanilla ratios are retained if the GameTick pattern cannot be patched; inspect BepInEx/LogOutput.log for 'Priority dispatch pattern validation failed'"
+  },
   "release": {
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "channel": "stable",
-    "download": "https://github.com/Tat-Akat-153/DspPowerPriority/releases/latest/download/DspPowerPriority.zip"
+    "download": "https://github.com/Tat-Akat-153/DspPowerPriority/releases/latest/download/DspPowerPriority.zip",
+    "release_notes": "https://github.com/Tat-Akat-153/DspPowerPriority/releases/tag/v1.1.0"
   }
 }

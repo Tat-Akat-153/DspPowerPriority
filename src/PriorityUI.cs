@@ -130,7 +130,20 @@ namespace DspPowerPriority
 
         public bool IsPointerOverWindow
         {
-            get { return visible && windowRect.Contains(Input.mousePosition); }
+            get
+            {
+                if (Event.current != null)
+                {
+                    Vector2 p = Event.current.mousePosition;
+                    return visible && windowRect.Contains(p);
+                }
+                // Input.mousePosition uses bottom-left origin while IMGUI uses
+                // top-left origin. Flip Y before hit testing.
+                Vector3 mouse = Input.mousePosition;
+                Vector2 guiPoint = new Vector2(mouse.x, Screen.height - mouse.y);
+                return (visible && windowRect.Contains(guiPoint)) ||
+                       (Plugin.ShowSelectedPanel && selectedEditing && new Rect(Screen.width - 374f, Screen.height - 229f, 350f, 112f).Contains(guiPoint));
+            }
         }
 
         public void SyncSelection()
@@ -183,7 +196,9 @@ namespace DspPowerPriority
                 ApplyCurrent(false);
             if (GUI.Button(new Rect(rect.x + 276, rect.y + 27, 62, 25), L("同类", "Type"), buttonStyle))
                 ApplyCurrent(true);
-            applyToProtoDefault = GUI.Toggle(new Rect(rect.x + 12, rect.y + 58, 320, 20), applyToProtoDefault,
+            if (GUI.Button(new Rect(rect.x + 12, rect.y + 53, 92, 22), L("恢复默认", "Use default"), buttonStyle))
+                ResetSelected();
+            applyToProtoDefault = GUI.Toggle(new Rect(rect.x + 110, rect.y + 56, 226, 20), applyToProtoDefault,
                 L("同时作为本星球该建筑的新默认值", "Also use as this planet's default for this building"), smallStyle);
             GUI.Label(new Rect(rect.x + 10, rect.y + 80, width - 20, 18),
                 L("当前出力/容量", "Current capacity") + ": " + selectedCapacity + "  ·  " + L("负值允许", "negative allowed"), smallStyle);
@@ -221,7 +236,7 @@ namespace DspPowerPriority
             includeOffline = GUI.Toggle(new Rect(18, y, 170, 22), includeOffline, L("包含当前无容量设施", "Include zero-capacity"), smallStyle);
             showOnlyOverridden = GUI.Toggle(new Rect(190, y, 180, 22), showOnlyOverridden, L("仅显示已覆盖", "Only overridden"), smallStyle);
             GUI.Label(new Rect(388, y + 2, 48, 20), L("搜索", "Search"), smallStyle);
-            GUI.SetNextControlName("dpp_search");
+            GUI.SetNextControlName("dpp_search_types");
             search = GUI.TextField(new Rect(434, y, 190, 23), search, fieldStyle);
             if (GUI.Button(new Rect(632, y - 1, 100, 25), L("刷新", "Refresh"), buttonStyle)) Refresh(true);
 
@@ -286,7 +301,7 @@ namespace DspPowerPriority
         {
             float y = 106;
             GUI.Label(new Rect(18, y + 2, 50, 20), L("筛选", "Filter"), smallStyle);
-            GUI.SetNextControlName("dpp_search");
+            GUI.SetNextControlName("dpp_search_facilities");
             search = GUI.TextField(new Rect(70, y, 220, 23), search, fieldStyle);
             includeOffline = GUI.Toggle(new Rect(306, y + 2, 160, 22), includeOffline, L("包含无容量", "Zero capacity"), smallStyle);
             showOnlyOverridden = GUI.Toggle(new Rect(472, y + 2, 170, 22), showOnlyOverridden, L("仅已覆盖", "Only overridden"), smallStyle);
@@ -349,9 +364,28 @@ namespace DspPowerPriority
                 y += 38;
             }
             y += 8;
-            GUI.Label(new Rect(x, y, w, 24), L("当前状态", "Status") + ": " + (Plugin.DispatchPatchHealthy ? L("调度补丁已安装", "dispatch patch active") : L("调度补丁未生效（保留原版）", "dispatch inactive (vanilla fallback)")), smallStyle); y += 28;
+            string dispatchState = !Plugin.ModEnabled ? L("已在配置中停用（原版比例）", "disabled in config (vanilla ratios)") :
+                Plugin.DispatchPatchHealthy ? L("调度补丁已安装，进入电网后按优先级分配", "dispatch hook installed; active when a grid ticks") :
+                L("调度补丁未生效，正在使用原版比例；请查看 LogOutput.log", "dispatch hook unavailable; vanilla ratios (see LogOutput.log)");
+            GUI.color = Plugin.DispatchPatchHealthy && Plugin.ModEnabled ? new Color(0.65f, 1f, 0.7f) : new Color(1f, 0.78f, 0.55f);
+            GUI.Label(new Rect(x, y, w, 22), dispatchState, smallStyle); y += 23;
+            GUI.color = Color.white;
             GUI.Label(new Rect(x, y, w, 24), L("配置默认：电站", "Defaults: generators") + " " + Plugin.GeneratorDefault + " / " + L("枢纽放电", "exchanger discharge") + " " + Plugin.ExchangerDefault, smallStyle); y += 28;
             GUI.Label(new Rect(x, y, w, 24), "DspPowerPriority v" + Plugin.PluginVersion + " · " + Plugin.Author, smallStyle);
+        }
+
+        private void ResetSelected()
+        {
+            if (editingEntity <= 0 || editingPlanet <= 0)
+            {
+                SetStatus(L("请先选择一座设施。", "Select a facility first."));
+                return;
+            }
+            PushUndo(editingPlanet);
+            Plugin.Store.Reset(editingPlanet, editingKind, editingEntity, editingProto, false);
+            inputText = Plugin.Store.Get(editingPlanet, editingKind, editingEntity, editingProto).ToString(CultureInfo.InvariantCulture);
+            SetStatus(L("已清除单体覆盖；使用原型或全局默认值。", "Per-facility override cleared; prototype/global default used."));
+            Refresh(true);
         }
 
         private void ApplyCurrent(bool wholeType)
@@ -370,6 +404,16 @@ namespace DspPowerPriority
             Refresh(true);
             if (wholeType)
             {
+                // Re-read the live selection so a stale editor cannot apply a
+                // batch to the previously inspected building.
+                FacilityRef selected;
+                if (GameBridge.TryGetSelectedGenerator(out selected) || GameBridge.TryGetSelectedExchanger(out selected))
+                {
+                    editingPlanet = selected.PlanetId;
+                    editingProto = selected.ProtoId;
+                    editingKind = selected.Kind;
+                    editingEntity = selected.EntityId;
+                }
                 facilities = GameBridge.ScanLocalPlanet(true);
                 int beforeCount = CountMatching(editingPlanet, editingProto, editingKind);
                 PushUndo(editingPlanet);
@@ -600,7 +644,7 @@ namespace DspPowerPriority
             return focused == "dpp_selected_input" || focused == "dpp_all_kind" ||
                    focused.StartsWith("dpp_row_", StringComparison.Ordinal) ||
                    focused.StartsWith("dpp_group_", StringComparison.Ordinal) ||
-                   focused == "dpp_search";
+                   focused == "dpp_search_types" || focused == "dpp_search_facilities";
         }
 
         private void HandleEnter(Rect rect)

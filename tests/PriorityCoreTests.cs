@@ -123,6 +123,77 @@ internal static class PriorityCoreTests
         };
         p.Prepare(huge, 2);
         Near(1.0, p.GetRatioAndConsume(0, long.MaxValue / 2, long.MaxValue), "large capacities no overflow");
+
+        RandomizedOrderTests();
+        ManyPriorityPerformanceTest();
+    }
+
+    private static void RandomizedOrderTests()
+    {
+        var random = new Random(15301217);
+        for (int trial = 0; trial < 300; trial++)
+        {
+            int n = 2 + random.Next(14);
+            var plants = new List<Plant>(n);
+            var snapshots = new List<FacilitySnapshot>(n);
+            for (int i = 0; i < n; i++)
+            {
+                var plant = new Plant
+                {
+                    Id = i + 1,
+                    Capacity = 1 + random.Next(20000),
+                    Priority = random.Next(-3, 4)
+                };
+                if (random.Next(5) == 0) plant.ActualCapacity = random.Next((int)Math.Min(plant.Capacity, 5000));
+                plants.Add(plant);
+                snapshots.Add(F(i + 1, i + 1, plant.Capacity,
+                    i % 3 == 0 ? FacilityKind.Exchanger : FacilityKind.Generator, plant.Priority));
+            }
+            long demand = random.Next(100000);
+            plants.Sort((a, b) => random.Next(-1, 2));
+            var planner = new PriorityPlanner();
+            planner.Prepare(snapshots, snapshots.Count);
+            long remaining = demand;
+            foreach (Plant plant in plants)
+            {
+                double ratio = planner.GetRatioAndConsume(plant.Priority, plant.Capacity, remaining);
+                Check(ratio >= 0 && ratio <= 1 && !double.IsNaN(ratio) && !double.IsInfinity(ratio),
+                    "valid ratio in randomized trial " + trial);
+                long wanted = (long)(plant.Capacity * ratio + 0.99999);
+                if (wanted > remaining) wanted = remaining;
+                long actualCap = plant.ActualCapacity >= 0 ? plant.ActualCapacity : plant.Capacity;
+                if (wanted > actualCap) wanted = actualCap;
+                plant.Output = wanted;
+                remaining -= wanted;
+                Check(remaining >= 0, "never over-generates in trial " + trial);
+            }
+
+            long totalOutput = 0;
+            foreach (Plant plant in plants) totalOutput += plant.Output;
+            Check(totalOutput <= demand, "random total output within demand, trial " + trial);
+            Check(totalOutput + remaining == demand, "remaining demand conserved, trial " + trial);
+        }
+    }
+
+    private static void ManyPriorityPerformanceTest()
+    {
+        const int n = 4096;
+        var facilities = new List<FacilitySnapshot>(n);
+        for (int i = 0; i < n; i++)
+            facilities.Add(F(i + 1, i + 1, 1000 + (i % 17), FacilityKind.Generator, i - n / 2));
+        var planner = new PriorityPlanner();
+        planner.Prepare(facilities, n);
+        long remaining = 500000;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < n; i++)
+        {
+            double ratio = planner.GetRatioAndConsume(i - n / 2, facilities[i].Capacity, remaining);
+            long output = (long)(facilities[i].Capacity * ratio);
+            if (output > remaining) output = remaining;
+            remaining -= output;
+        }
+        watch.Stop();
+        Check(watch.ElapsedMilliseconds < 5000, "4096 distinct priorities complete quickly");
     }
 
     /// <summary>Simulates vanilla exchanger-first, generator-second iteration.</summary>

@@ -2,6 +2,34 @@
 
 All notable changes to this project are documented here.
 
+## [1.1.0] - 2026-12-18
+
+### Added
+
+- One-click **Use default** action for a selected facility, clearing only its per-entity override while preserving planet prototype and global defaults.
+- Randomized dispatch tests (300 seeded scenarios), demand conservation checks and a 4096-distinct-priority performance test.
+- Save-sidecar aggregate entry limits and stricter malformed-file handling.
+- Save export for `SaveAsLastExit` and `AutoSaveAfterErrored`, and state reset before loading another save.
+
+### Fixed
+
+- Corrected the generated IL for component-address-based ratio hooks: the pool/index sequence is rebuilt before each helper call instead of leaving an invalid stack value.
+- Multiple ratio branches feeding the same generator allocation (notably clean-energy and ordinary-fuel paths) are all discovered and patched.
+- IL site instructions are snapshotted before inserting earlier hooks, so patching two branches cannot corrupt later local-variable references.
+- Network changes now invalidate and rebuild the dispatch planner instead of reusing another network's state.
+- Corrected IMGUI mouse hit testing by flipping Unity's bottom-left mouse coordinates; clicks on the manager no longer leak into the game.
+- Gave the two search fields distinct control names, preventing keyboard focus from jumping between pages.
+- Re-read the live selected facility before a Type batch, preventing a stale editor from changing the wrong prototype.
+- Invalid/deleted selected components are rejected before reading entity data.
+- Save deletion now handles both `fileInfo.Name` forms with and without `.save`.
+- Capacity display now follows the vanilla generator-window scale instead of multiplying by an extra factor of 60.
+
+### Changed
+
+- Priority lookup now uses sorted buckets plus a segment tree for higher-priority remaining-capacity sums, avoiding a scan of every distinct priority on each facility.
+- The IL validator explicitly reports `SKIP` for BepInEx GameLibs reference assemblies whose method bodies contain only `throw null`; this is no longer misreported as a successful real-IL validation.
+- Package metadata now states the verified build/reference version and the offline-testing boundary. No claim of an in-game test is made when none was performed.
+
 ## [1.0.5] - 2026-12-17
 
 ### Fixed

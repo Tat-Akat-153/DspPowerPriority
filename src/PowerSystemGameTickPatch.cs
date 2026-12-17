@@ -7,8 +7,14 @@ using HarmonyLib;
 namespace DspPowerPriority
 {
     /// <summary>
-    /// Replaces only the two ratio operands used by the final per-facility energy
-    /// allocation. The discovery is signature based rather than IL-offset based.
+    /// Rewrites only the two/three ratio operands used immediately before the
+    /// per-facility allocation:
+    ///
+    ///   allocation = min(remainingDemand, (long)(ratio * capacity + 0.99999))
+    ///
+    /// Capacity calculation, fuel consumption, storage transfer, statistics and
+    /// animation remain in vanilla code. Matching is signature based and never
+    /// depends on a fixed IL offset.
     /// </summary>
     internal static class PowerSystemGameTickPatch
     {
@@ -28,7 +34,7 @@ namespace DspPowerPriority
             MethodInfo best = null;
             foreach (MethodInfo m in typeof(PowerSystem).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
             {
-                if (m.Name != "GameTick" || m.GetMethodBody() == null) continue;
+                if (m.Name != "GameTick") continue;
                 ParameterInfo[] ps = m.GetParameters();
                 if (ps.Length < 3 || ps[0].ParameterType != typeof(long) ||
                     ps[1].ParameterType != typeof(bool) || ps[2].ParameterType != typeof(bool)) continue;
@@ -40,8 +46,6 @@ namespace DspPowerPriority
 
         private static MethodInfo FindMethod(Type type, string name)
         {
-            // GameLibs may publicize optional parameters differently from the
-            // shipping assembly. Match by name and be explicit if overloaded.
             MethodInfo[] methods = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             MethodInfo found = null;
             foreach (MethodInfo m in methods)
@@ -58,12 +62,10 @@ namespace DspPowerPriority
             MethodInfo target = FindGameTick();
             if (target == null)
             {
-                // Some game versions expose the tick wrapper separately from the
-                // threaded implementation; select the sole body with dispatch IL.
                 foreach (MethodInfo m in typeof(PowerSystem).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
                 {
                     if (m.Name != "GameTick" || m.GetMethodBody() == null) continue;
-                    if (FindUniqueCall(new List<CodeInstruction>(PatchProcessor.GetOriginalInstructions(m)), GenFuel) >= 0)
+                    if (FindCalls(new List<CodeInstruction>(PatchProcessor.GetOriginalInstructions(m)), GenFuel).Count > 0)
                     {
                         if (target != null) { target = null; break; }
                         target = m;
@@ -71,16 +73,25 @@ namespace DspPowerPriority
                 }
             }
             if (target == null || GenPool == null || ExcPool == null || GenCapacity == null ||
-                ExcCapacity == null || GenFuel == null || ExcOutput == null)
+                ExcCapacity == null || GenFuel == null || ExcOutput == null ||
+                GetGeneratorRatio == null || GetExchangerRatio == null)
             {
-                Plugin.LogError("Required power API fields/methods are missing.");
+                Plugin.LogError("Required power API fields/methods are missing; vanilla dispatch retained.");
                 return false;
             }
 
-            HarmonyMethod prefix = new HarmonyMethod(typeof(PowerSystemGameTickPatch), nameof(Prefix));
-            HarmonyMethod transpiler = new HarmonyMethod(typeof(PowerSystemGameTickPatch), nameof(Transpile));
-            harmony.Patch(target, prefix, null, transpiler);
-            return true;
+            try
+            {
+                HarmonyMethod prefix = new HarmonyMethod(typeof(PowerSystemGameTickPatch), nameof(Prefix));
+                HarmonyMethod transpiler = new HarmonyMethod(typeof(PowerSystemGameTickPatch), nameof(Transpile));
+                harmony.Patch(target, prefix, null, transpiler);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogError("Could not install PowerSystem.GameTick patch: " + ex.Message);
+                return false;
+            }
         }
 
         private static void Prefix(PowerSystem __instance)
@@ -95,32 +106,28 @@ namespace DspPowerPriority
             {
                 MethodBody body = original.GetMethodBody();
                 if (body == null) throw new InvalidOperationException("GameTick has no IL body");
-                if (!TryFindGeneratorSite(code, body, out PatchSite generator))
-                    throw new InvalidOperationException("generator allocation pattern not found");
-                if (!TryFindExchangerSite(code, body, out PatchSite exchanger))
-                    throw new InvalidOperationException("exchanger allocation pattern not found");
+                List<PatchSite> generators = FindGeneratorSites(code, body);
+                List<PatchSite> exchangers = FindExchangerSites(code, body);
+                if (generators.Count == 0) throw new InvalidOperationException("no generator allocation pattern found");
+                if (exchangers.Count == 0) throw new InvalidOperationException("no exchanger allocation pattern found");
 
-                // Higher IL offsets first: each replacement changes list count, so
-                // the other site's original index stays valid.
-                if (exchanger.RatioLoad > generator.RatioLoad)
-                {
-                    ReplaceRatio(code, exchanger, false);
-                    ReplaceRatio(code, generator, true);
-                }
-                else
-                {
-                    ReplaceRatio(code, generator, true);
-                    ReplaceRatio(code, exchanger, false);
-                }
+                var all = new List<PatchSite>();
+                all.AddRange(generators);
+                all.AddRange(exchangers);
+                all.Sort((a, b) => b.RatioLoad.CompareTo(a.RatioLoad));
+                foreach (PatchSite site in all)
+                    ReplaceRatio(code, site);
 
-                Plugin.LogInfo("PowerSystem.GameTick priority transpiler installed (capacity-proportional, signed int32).");
+                Plugin.LogInfo("PowerSystem.GameTick priority transpiler installed: " +
+                    generators.Count + " generator ratio branch(es), " + exchangers.Count +
+                    " exchanger branch(es), signed int32 priorities.");
                 return code;
             }
             catch (Exception ex)
             {
-                Plugin.LogError("Priority dispatch pattern validation failed; using vanilla ratios. " + ex.Message);
-                // Returning the original instruction list means Harmony applies no
-                // changes from this transpiler. Prefix remains harmless.
+                Plugin.DispatchPatchHealthy = false;
+                Plugin.LogError("Priority dispatch pattern validation failed; using vanilla ratios. " + ex);
+                // Returning the original list means this transpiler changes nothing.
                 return instructions;
             }
         }
@@ -128,88 +135,221 @@ namespace DspPowerPriority
         private struct PatchSite
         {
             public int RatioLoad;
-            public int RatioStore;
-            public int DemandLoad;
-            public CodeInstruction ComponentLoad;
+            public int PoolLoad;
+            public int IndexLoad;
+            public CodeInstruction PoolInstruction;
+            public CodeInstruction IndexInstruction;
+            public CodeInstruction DemandInstruction;
+            public bool Generator;
         }
 
-        private static bool TryFindGeneratorSite(List<CodeInstruction> code, MethodBody body, out PatchSite site)
+        private static List<PatchSite> FindGeneratorSites(List<CodeInstruction> code, MethodBody body)
         {
-            site = default(PatchSite);
-            int call = FindUniqueCall(code, GenFuel);
-            if (call < 0) return false;
-            int capacity = FindPreviousFieldLoad(code, call, GenCapacity, 30);
-            if (capacity < 0) return false;
+            var result = new List<PatchSite>();
+            foreach (int call in FindCalls(code, GenFuel))
+            {
+                AddSitesBeforeCall(code, body, call, GenCapacity, true, result);
+            }
 
-            int ratio = FindPreviousLocalLoadOfType(code, body, capacity, typeof(double), 12);
-            if (ratio < 0) return false;
-            int component = FindPreviousLdelema(code, capacity, typeof(PowerGeneratorComponent), 12);
-            if (component < 1 || !IsLoadLocal(code[component - 1])) return false;
-
-            int demand = FindFirstLongLoadAfter(code, body, capacity, call);
-            if (demand < 0) return false;
-
-            site.RatioLoad = ratio;
-            site.DemandLoad = demand;
-            site.ComponentLoad = new CodeInstruction(code[component - 1]);
-            return true;
+            // Some versions branch clean/fuel ratios but share one GenEnergyByFuel
+            // call. In that case there can be two ratio loads feeding the same
+            // multiplication. Also discover every capacity allocation immediately
+            // followed by conv.r8, mul, +0.99999 and the same min pattern.
+            int firstCount = result.Count;
+            for (int i = 0; i < code.Count; i++)
+            {
+                if (!IsFieldLoad(code[i], GenCapacity)) continue;
+                if (!LooksLikeAllocation(code, body, i, out int ratio, out int demand)) continue;
+                if (ratio < i - 20 || ratio > i) continue;
+                ComponentAddress address = FindComponentAddress(code, i, typeof(PowerGeneratorComponent), GenPool);
+                if (!address.Valid) continue;
+                var site = CreateSite(code, ratio, demand, address, true);
+                if (!ContainsRatio(result, ratio)) result.Add(site);
+            }
+            if (result.Count == firstCount && firstCount == 0) return result;
+            return result;
         }
 
-        private static bool TryFindExchangerSite(List<CodeInstruction> code, MethodBody body, out PatchSite site)
+        private static List<PatchSite> FindExchangerSites(List<CodeInstruction> code, MethodBody body)
         {
-            site = default(PatchSite);
-            int call = FindUniqueCall(code, ExcOutput);
-            if (call < 0) return false;
-            int capacity = FindPreviousFieldLoad(code, call, ExcCapacity, 40);
-            if (capacity < 0) return false;
-            int ratio = FindPreviousLocalLoadOfType(code, body, capacity, typeof(double), 16);
-            if (ratio < 0) return false;
-            int ratioLocal = GetLocalIndex(code[ratio]);
-            if (ratioLocal < 0) return false;
-            int store = FindPreviousStoreToLocal(code, ratio, ratioLocal);
-            if (store < 0) return false;
-
-            int component = FindPreviousLdelema(code, capacity, typeof(PowerExchangerComponent), 12);
-            if (component < 1 || !IsLoadLocal(code[component - 1])) return false;
-
-            // The demand local is the long immediately before the min/cap call. It is
-            // discovered by type near the conversion feeding OutputUpdate.
-            int demand = FindFirstLongLoadAfter(code, body, capacity, call);
-            if (demand < 0) return false;
-
-            site.RatioLoad = ratio;
-            site.RatioStore = store;
-            site.DemandLoad = demand;
-            site.ComponentLoad = new CodeInstruction(code[component - 1]);
-            return true;
+            var result = new List<PatchSite>();
+            foreach (int call in FindCalls(code, ExcOutput))
+            {
+                AddSitesBeforeCall(code, body, call, ExcCapacity, false, result);
+            }
+            return result;
         }
 
-        private static void ReplaceRatio(List<CodeInstruction> code, PatchSite site, bool generator)
+        private static bool ContainsRatio(List<PatchSite> sites, int index)
+        {
+            for (int i = 0; i < sites.Count; i++) if (sites[i].RatioLoad == index) return true;
+            return false;
+        }
+
+        private static void AddSitesBeforeCall(List<CodeInstruction> code, MethodBody body, int call,
+            FieldInfo capacityField, bool generator, List<PatchSite> result)
+        {
+            int capacity = FindPreviousFieldLoad(code, call, capacityField, 80);
+            if (capacity < 0) return;
+            ComponentAddress address = FindComponentAddress(code, capacity,
+                generator ? typeof(PowerGeneratorComponent) : typeof(PowerExchangerComponent),
+                generator ? GenPool : ExcPool);
+            if (!address.Valid) return;
+
+            // Both branches of a clean/fuel conditional may load a double ratio
+            // before the same capacity multiplication. Patch every double local
+            // load in the expression, not just the nearest one.
+            int demand = FindRemainingDemand(code, body, capacity);
+            if (demand < 0) return;
+            for (int i = capacity - 1; i >= capacity - 24 && i >= 0; i--)
+            {
+                if (!IsLoadLocal(code[i]) || GetLocalType(body, code[i]) != typeof(double)) continue;
+                // Do not patch unrelated doubles before the conditional branch.
+                if (i < address.IndexLoad - 12) continue;
+                if (ContainsRatio(result, i)) continue;
+                result.Add(CreateSite(code, i, demand, address, generator));
+            }
+        }
+
+        private static PatchSite CreateSite(List<CodeInstruction> code, int ratio, int demand,
+            ComponentAddress address, bool generator)
+        {
+            return new PatchSite
+            {
+                RatioLoad = ratio,
+                PoolLoad = address.PoolLoad,
+                IndexLoad = address.IndexLoad,
+                PoolInstruction = new CodeInstruction(code[address.PoolLoad].opcode, code[address.PoolLoad].operand),
+                IndexInstruction = new CodeInstruction(code[address.IndexLoad].opcode, code[address.IndexLoad].operand),
+                DemandInstruction = new CodeInstruction(code[demand].opcode, code[demand].operand),
+                Generator = generator
+            };
+        }
+
+        private struct ComponentAddress
+        {
+            public bool Valid;
+            public int PoolLoad;
+            public int IndexLoad;
+        }
+
+        /// <summary>
+        /// Finds the two instructions that push the array and component index for
+        /// the nearest preceding ldelema. The getter receives the same ref value by
+        /// duplicating the address at the ldelema site, so these instructions are
+        /// cloned only for the optional BeginNetwork call.
+        /// </summary>
+        private static ComponentAddress FindComponentAddress(List<CodeInstruction> code, int before,
+            Type componentType, FieldInfo poolField)
+        {
+            int ldelema = -1;
+            for (int i = before - 1; i >= 0 && i >= before - 20; i--)
+            {
+                if (code[i].opcode == OpCodes.Ldelema && Equals(code[i].operand, componentType)) { ldelema = i; break; }
+            }
+            if (ldelema < 2) return default(ComponentAddress);
+
+            int index = ldelema - 1;
+            int pool = -1;
+            // Direct form: ldarg.0; ldfld genPool; ldloc index; ldelema.
+            if (index >= 1 && code[index - 1].opcode == OpCodes.Ldfld && Equals(code[index - 1].operand, poolField))
+                pool = index - 1;
+            else
+            {
+                // Alternate form keeps the array in a local: ldloc array; ldloc index;
+                // ldelema. We do not clone an arbitrary local array unless its value
+                // can be traced to this.genPool; direct field form is overwhelmingly
+                // used by the shipping compiler. Requiring it avoids invalid stack.
+                for (int i = index - 1; i >= index - 5 && i >= 0; i--)
+                {
+                    if (code[i].opcode == OpCodes.Ldfld && Equals(code[i].operand, poolField)) { pool = i; break; }
+                }
+            }
+            if (pool < 0 || pool >= index) return default(ComponentAddress);
+            // The instruction immediately before ldfld must load this.
+            if (pool == 0 || !IsThisLoad(code[pool - 1])) return default(ComponentAddress);
+            return new ComponentAddress { Valid = true, PoolLoad = pool, IndexLoad = index };
+        }
+
+        private static bool IsThisLoad(CodeInstruction i)
+        {
+            return i.opcode == OpCodes.Ldarg_0 || (i.opcode == OpCodes.Ldarg && i.operand is short s && s == 0);
+        }
+
+        private static bool LooksLikeAllocation(List<CodeInstruction> code, MethodBody body,
+            int capacityLoad, out int ratio, out int demand)
+        {
+            ratio = -1;
+            demand = -1;
+            // Before ldfld there is the component address; before that, within a
+            // few instructions, is the ratio local. The usual shape is:
+            //   ldloc ratio; ldloc.0; ldfld pool; ldloc id; ldelema; ldfld capacity
+            for (int i = capacityLoad - 1; i >= capacityLoad - 16 && i >= 0; i--)
+            {
+                if (!IsLoadLocal(code[i])) continue;
+                if (GetLocalType(body, code[i]) == typeof(double)) { ratio = i; break; }
+            }
+            if (ratio < 0) return false;
+
+            // After capacity: conv.r8; mul; ldc.r8 0.99999; add; conv.i8; stloc.
+            bool conversion = false, multiply = false, rounding = false;
+            for (int i = capacityLoad + 1; i < Math.Min(code.Count, capacityLoad + 9); i++)
+            {
+                if (code[i].opcode == OpCodes.Conv_R8) conversion = true;
+                else if (code[i].opcode == OpCodes.Mul && conversion) multiply = true;
+                else if (code[i].opcode == OpCodes.Ldc_R8 && multiply)
+                {
+                    object o = code[i].operand;
+                    if (o is double d && Math.Abs(d - 0.99999) < 1e-8) rounding = true;
+                }
+            }
+            if (!multiply || !rounding) return false;
+
+            demand = FindRemainingDemand(code, body, capacityLoad);
+            return demand >= 0;
+        }
+
+        private static int FindRemainingDemand(List<CodeInstruction> code, MethodBody body, int capacityLoad)
+        {
+            // The remaining-demand local is the first int64 local after the
+            // per-facility cap local store and before the min/branch. Restrict to
+            // 30 instructions to avoid selecting a later unrelated variable.
+            for (int i = capacityLoad + 1; i < Math.Min(code.Count, capacityLoad + 30); i++)
+            {
+                if (IsLoadLocal(code[i]) && GetLocalType(body, code[i]) == typeof(long)) return i;
+            }
+            return -1;
+        }
+
+        private static void ReplaceRatio(List<CodeInstruction> code, PatchSite site)
         {
             int index = site.RatioLoad;
             CodeInstruction original = code[index];
-            FieldInfo pool = generator ? GenPool : ExcPool;
-            MethodInfo getter = generator ? GetGeneratorRatio : GetExchangerRatio;
-            MethodInfo begin = generator ? BeginGenerators : BeginExchangers;
-            Type componentType = generator ? typeof(PowerGeneratorComponent) : typeof(PowerExchangerComponent);
+            FieldInfo pool = site.Generator ? GenPool : ExcPool;
+            MethodInfo getter = site.Generator ? GetGeneratorRatio : GetExchangerRatio;
+            MethodInfo begin = site.Generator ? BeginGenerators : BeginExchangers;
 
-            List<CodeInstruction> replacement = new List<CodeInstruction>
+            var replacement = new List<CodeInstruction>
             {
-                // Initialize the cross-kind plan on the first eligible facility.
+                // Ensure the cross-kind plan exists. Clone the complete array/index
+                // address sequence from the original method; the helper takes ref
+                // component and the current remaining demand.
                 new CodeInstruction(OpCodes.Ldarg_0),
-                new CodeInstruction(OpCodes.Ldarg_0),
-                new CodeInstruction(OpCodes.Ldfld, pool),
-                new CodeInstruction(site.ComponentLoad.opcode, site.ComponentLoad.operand),
-                new CodeInstruction(OpCodes.Ldelema, componentType),
-                new CodeInstruction(code[site.DemandLoad].opcode, code[site.DemandLoad].operand),
+                new CodeInstruction(site.PoolInstruction.opcode, site.PoolInstruction.operand),
+                new CodeInstruction(site.IndexInstruction.opcode, site.IndexInstruction.operand),
+                new CodeInstruction(OpCodes.Ldelema, site.Generator ? typeof(PowerGeneratorComponent) : typeof(PowerExchangerComponent)),
+                new CodeInstruction(site.DemandInstruction.opcode, site.DemandInstruction.operand),
                 new CodeInstruction(OpCodes.Call, begin),
-                // Original vanilla ratio remains on the stack as a safe fallback.
+
+                // Original vanilla ratio remains as fallback input to the getter.
                 new CodeInstruction(original.opcode, original.operand),
                 new CodeInstruction(OpCodes.Ldarg_0),
+                // Rebuild the component address for the getter.
                 new CodeInstruction(OpCodes.Ldarg_0),
-                new CodeInstruction(OpCodes.Ldfld, pool),
-                new CodeInstruction(site.ComponentLoad.opcode, site.ComponentLoad.operand),
-                new CodeInstruction(code[site.DemandLoad].opcode, code[site.DemandLoad].operand),
+                new CodeInstruction(site.PoolInstruction.opcode, site.PoolInstruction.operand),
+                new CodeInstruction(site.IndexInstruction.opcode, site.IndexInstruction.operand),
+                new CodeInstruction(OpCodes.Ldelema, site.Generator ? typeof(PowerGeneratorComponent) : typeof(PowerExchangerComponent)),
+                new CodeInstruction(site.DemandInstruction.opcode, site.DemandInstruction.operand),
                 new CodeInstruction(OpCodes.Call, getter)
             };
             MoveLabelsAndBlocks(original, replacement[0]);
@@ -217,57 +357,25 @@ namespace DspPowerPriority
             code.InsertRange(index, replacement);
         }
 
-        private static int FindUniqueCall(List<CodeInstruction> code, MethodInfo method)
+        private static List<int> FindCalls(List<CodeInstruction> code, MethodInfo method)
         {
-            int found = -1;
+            var found = new List<int>();
             for (int i = 0; i < code.Count; i++)
-            {
                 if ((code[i].opcode == OpCodes.Call || code[i].opcode == OpCodes.Callvirt) &&
-                    Equals(code[i].operand, method))
-                {
-                    if (found >= 0) return -1;
-                    found = i;
-                }
-            }
+                    Equals(code[i].operand, method)) found.Add(i);
             return found;
         }
 
         private static int FindPreviousFieldLoad(List<CodeInstruction> code, int start, FieldInfo field, int range)
         {
             for (int i = start - 1; i >= 0 && i >= start - range; i--)
-                if (code[i].opcode == OpCodes.Ldfld && Equals(code[i].operand, field)) return i;
+                if (IsFieldLoad(code[i], field)) return i;
             return -1;
         }
 
-        private static int FindFirstLongLoadAfter(List<CodeInstruction> code, MethodBody body, int start, int end)
+        private static bool IsFieldLoad(CodeInstruction i, FieldInfo field)
         {
-            // In the allocation expression the remaining network budget is loaded
-            // after capacity and before the per-facility allocation local. It must
-            // be a direct local load of type Int64, not a call result or constant.
-            for (int i = start + 1; i < end; i++)
-                if (IsLoadLocal(code[i]) && GetLocalType(body, code[i]) == typeof(long)) return i;
-            return -1;
-        }
-
-        private static int FindPreviousLocalLoadOfType(List<CodeInstruction> code, MethodBody body, int start, Type type, int range)
-        {
-            for (int i = start - 1; i >= 0 && i >= start - range; i--)
-                if (IsLoadLocal(code[i]) && GetLocalType(body, code[i]) == type) return i;
-            return -1;
-        }
-
-        private static int FindPreviousStoreToLocal(List<CodeInstruction> code, int start, int localIndex)
-        {
-            for (int i = start - 1; i >= 0; i--)
-                if (IsStoreLocal(code[i]) && GetLocalIndex(code[i]) == localIndex) return i;
-            return -1;
-        }
-
-        private static int FindPreviousLdelema(List<CodeInstruction> code, int start, Type type, int range)
-        {
-            for (int i = start - 1; i >= 0 && i >= start - range; i--)
-                if (code[i].opcode == OpCodes.Ldelema && Equals(code[i].operand, type)) return i;
-            return -1;
+            return i.opcode == OpCodes.Ldfld && Equals(i.operand, field);
         }
 
         private static Type GetLocalType(MethodBody body, CodeInstruction instruction)
@@ -282,13 +390,6 @@ namespace DspPowerPriority
             return i.opcode == OpCodes.Ldloc || i.opcode == OpCodes.Ldloc_S ||
                    i.opcode == OpCodes.Ldloc_0 || i.opcode == OpCodes.Ldloc_1 ||
                    i.opcode == OpCodes.Ldloc_2 || i.opcode == OpCodes.Ldloc_3;
-        }
-
-        private static bool IsStoreLocal(CodeInstruction i)
-        {
-            return i.opcode == OpCodes.Stloc || i.opcode == OpCodes.Stloc_S ||
-                   i.opcode == OpCodes.Stloc_0 || i.opcode == OpCodes.Stloc_1 ||
-                   i.opcode == OpCodes.Stloc_2 || i.opcode == OpCodes.Stloc_3;
         }
 
         private static int GetLocalIndex(CodeInstruction i)
