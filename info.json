@@ -1,8 +1,8 @@
 {
   "name": "DspPowerPriority",
   "displayName": "电力调度优先级 / Power Dispatch Priority",
-  "version": "1.1.0",
-  "version_number": "1.1.0",
+  "version": "1.1.1",
+  "version_number": "1.1.1",
   "author": "Tat-Akat-153",
   "authors": [
     "Tat-Akat-153"
@@ -100,6 +100,6 @@
     "date": "2026-12-18",
     "channel": "stable",
     "download": "https://github.com/Tat-Akat-153/DspPowerPriority/releases/latest/download/DspPowerPriority.zip",
-    "release_notes": "https://github.com/Tat-Akat-153/DspPowerPriority/releases/tag/v1.1.0"
+    "release_notes": "https://github.com/Tat-Akat-153/DspPowerPriority/releases/tag/v1.1.1"
   }
 }

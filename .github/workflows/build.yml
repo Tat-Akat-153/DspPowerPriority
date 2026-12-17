@@ -26,6 +26,12 @@ jobs:
       - name: Core tests
         run: dotnet run --project tests/PriorityCoreTests.csproj -c Release
 
+      - name: Validate plugin IL helper signatures
+        run: dotnet run --project tools/IlValidator.csproj -c Release -- --plugin bin/Release/DspPowerPriority.dll
+
+      - name: Validate game API reference assembly
+        run: dotnet run --project tools/IlValidator.csproj -c Release -- "$HOME/.nuget/packages/dysonsphereprogram.gamelibs/0.10.35.29659-r.0/lib/net45/Assembly-CSharp.dll"
+
       - name: Validate metadata and package
         run: python3 tools/package.py --skip-build
 

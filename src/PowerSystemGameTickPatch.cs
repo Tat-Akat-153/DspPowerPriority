@@ -343,8 +343,9 @@ namespace DspPowerPriority
 
                 // Original vanilla ratio remains as fallback input to the getter.
                 new CodeInstruction(original.opcode, original.operand),
-                new CodeInstruction(OpCodes.Ldarg_0),
-                // Rebuild the component address for the getter.
+                // Rebuild PowerSystem, component ref and remaining demand for
+                // the getter. There is deliberately only ONE ldarg.0 here:
+                //   double getter(double vanilla, PowerSystem, ref Comp, long)
                 new CodeInstruction(OpCodes.Ldarg_0),
                 new CodeInstruction(site.PoolInstruction.opcode, site.PoolInstruction.operand),
                 new CodeInstruction(site.IndexInstruction.opcode, site.IndexInstruction.operand),

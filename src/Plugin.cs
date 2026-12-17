@@ -11,7 +11,7 @@ namespace DspPowerPriority
     {
         public const string PluginGuid = "tat.akat153.dsppowerpriority";
         public const string PluginName = "DSP Power Priority";
-        public const string PluginVersion = "1.1.0";
+        public const string PluginVersion = "1.1.1";
         public const string Author = "Tat-Akat-153";
 
         internal static ManualLogSource LogSource;

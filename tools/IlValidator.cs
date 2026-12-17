@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -16,6 +17,8 @@ public static class IlValidator
     {
         try
         {
+            if (args.Length == 2 && args[0] == "--plugin")
+                return ValidatePlugin(args[1]);
             string path = args[0];
             using var asm = AssemblyDefinition.ReadAssembly(path);
             var ps = FindType(asm.MainModule, "PowerSystem");
@@ -76,6 +79,46 @@ public static class IlValidator
             Console.Error.WriteLine(ex);
             return 1;
         }
+    }
+
+    private static int ValidatePlugin(string path)
+    {
+        using var asm = AssemblyDefinition.ReadAssembly(path);
+        var context = asm.MainModule.Types.FirstOrDefault(t => t.Name == "DispatchContext");
+        if (context == null) return Fail("DispatchContext missing from plugin");
+        CheckHelper(context, "GetGeneratorRatio", "PowerGeneratorComponent");
+        CheckHelper(context, "GetExchangerRatio", "PowerExchangerComponent");
+        CheckBegin(context, "BeginGenerators", "PowerGeneratorComponent");
+        CheckBegin(context, "BeginExchangers", "PowerExchangerComponent");
+        Console.WriteLine("PASS: plugin helper signatures match emitted IL:");
+        Console.WriteLine("  Get*(double, PowerSystem, ref Component, long) -> double");
+        Console.WriteLine("  Begin*(PowerSystem, ref Component, long) -> void");
+        return 0;
+    }
+
+    private static void CheckHelper(TypeDefinition type, string name, string component)
+    {
+        var m = type.Methods.FirstOrDefault(x => x.Name == name);
+        if (m == null || m.ReturnType.FullName != "System.Double" || m.Parameters.Count != 4)
+            throw new InvalidDataException(name + " has unexpected signature");
+        if (m.Parameters[0].ParameterType.FullName != "System.Double" ||
+            m.Parameters[1].ParameterType.Name != "PowerSystem" ||
+            !m.Parameters[2].ParameterType.IsByReference ||
+            m.Parameters[2].ParameterType.GetElementType().Name != component ||
+            m.Parameters[3].ParameterType.FullName != "System.Int64")
+            throw new InvalidDataException(name + " parameter order/types are wrong");
+    }
+
+    private static void CheckBegin(TypeDefinition type, string name, string component)
+    {
+        var m = type.Methods.FirstOrDefault(x => x.Name == name);
+        if (m == null || m.ReturnType.FullName != "System.Void" || m.Parameters.Count != 3)
+            throw new InvalidDataException(name + " has unexpected signature");
+        if (m.Parameters[0].ParameterType.Name != "PowerSystem" ||
+            !m.Parameters[1].ParameterType.IsByReference ||
+            m.Parameters[1].ParameterType.GetElementType().Name != component ||
+            m.Parameters[2].ParameterType.FullName != "System.Int64")
+            throw new InvalidDataException(name + " parameter order/types are wrong");
     }
 
     private static TypeDefinition FindType(ModuleDefinition module, string name)

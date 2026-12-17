@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## [1.1.1] - 2026-12-18
+
+### Fixed
+
+- Removed an extra `ldarg.0` from the generated ratio-getter call. The emitted stack now exactly matches `Get*(double vanillaRatio, PowerSystem, ref Component, long remainingDemand)`.
+- Added a release-time plugin IL signature check for both generator/exchanger getters and their Begin helpers.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
