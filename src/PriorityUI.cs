@@ -38,9 +38,9 @@ namespace DspPowerPriority
         private int undoPlanet;
         private bool hasUndo;
         private string selectedLabel = "";
-        private string selectedCapacity = "";
         private long lastSelectionEntity;
         private bool stylesReady;
+        private GUISkin styleSkin;
         private readonly Dictionary<string, string> rowInputs = new Dictionary<string, string>();
         private readonly Dictionary<long, string> groupInputs = new Dictionary<long, string>();
         private bool setGameInputFlag;
@@ -149,7 +149,6 @@ namespace DspPowerPriority
                 lastSelectionEntity = key;
             }
             selectedLabel = f.Name + "  #" + f.EntityId + "  ·  " + L("电网", "Grid") + " " + f.NetworkId;
-            selectedCapacity = GameBridge.FormatPower(f.Capacity);
         }
 
         private void DrawSelectedFacilityEditor()
@@ -157,6 +156,8 @@ namespace DspPowerPriority
             // The embedded editor is intentionally placed above the bottom power
             // window rather than modifying its prefab. It follows the selected
             // facility and remains usable if another UI mod changes the original.
+            // Styles must exist before the text field is drawn: a null style makes
+            // Unity throw inside TextEditor.UpdateScrollOffset.
             EnsureStyles();
             FacilityRef f;
             bool got = GameBridge.TryGetSelectedGenerator(out f) || GameBridge.TryGetSelectedExchanger(out f);
@@ -168,6 +169,7 @@ namespace DspPowerPriority
             long key = ((long)f.Kind << 32) ^ (uint)f.EntityId;
             if (!selectedEditing || lastSelectionEntity != key) BeginEdit(f, true);
             selectedLabel = f.Name + " #" + f.EntityId;
+            string selectedCapacity = GameBridge.FormatPower(f.Capacity);
             float width = 350f;
             float x = Mathf.Clamp(Screen.width - width - 24f, 12f, Screen.width - width - 12f);
             float y = Mathf.Clamp(Screen.height - 205f, 80f, Screen.height - 120f);
@@ -208,6 +210,7 @@ namespace DspPowerPriority
             else if (tab == 1) DrawFacilityTab();
             else DrawHelpTab();
 
+            if (status.Length > 0 && Time.unscaledTime >= statusUntil) status = "";
             GUI.Label(new Rect(16, windowRect.height - 30, windowRect.width - 32, 22), status, smallStyle);
             GUI.DragWindow(new Rect(0, 0, windowRect.width - 100, 42));
         }
@@ -632,8 +635,13 @@ namespace DspPowerPriority
 
         private void EnsureStyles()
         {
-            if (stylesReady) return;
+            // Rebuild when the active skin changes or a cached texture was destroyed:
+            // text fields must never receive a style whose font or background is gone.
+            if (stylesReady && ReferenceEquals(styleSkin, GUI.skin) && background != null && headerBackground != null) return;
             stylesReady = true;
+            styleSkin = GUI.skin;
+            if (background != null) Destroy(background);
+            if (headerBackground != null) Destroy(headerBackground);
             background = MakeTexture(2, 2, new Color(0.055f, 0.075f, 0.095f, 0.97f));
             headerBackground = MakeTexture(2, 2, new Color(0.10f, 0.20f, 0.27f, 0.98f));
             windowStyle = new GUIStyle(GUI.skin.window) { normal = { background = background }, onNormal = { background = background }, padding = new RectOffset(8, 8, 8, 8) };

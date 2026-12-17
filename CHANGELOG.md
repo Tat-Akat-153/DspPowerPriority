@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here.
 
+## [1.0.5] - 2026-12-17
+
+### Fixed
+
+- Fixed the `NullReferenceException` in `UnityEngine.TextEditor.UpdateScrollOffset` that was thrown from `PriorityUI.DrawSelectedFacilityEditor` whenever a generator or energy exchanger was selected while the manager window was closed. The editor now builds its GUI styles before drawing the priority text field, so Unity no longer receives a null `GUIStyle`.
+- `PluginVersion` was still `1.0.0`, so BepInEx and in-game error reports showed the wrong version. It now matches the package metadata, and `tools/package.py` fails the package step if the two ever drift apart again.
+- The selected-facility panel now shows the facility's live capacity instead of the value captured when the selection last changed.
+- Status messages in the manager window now expire after a few seconds instead of staying on screen.
+
+### Changed
+
+- GUI styles are rebuilt when the active skin changes or a cached texture is destroyed, so text fields never render with a style whose font or background is gone.
+
 ## [1.0.4] - 2026-12-17
 
 ### Fixed

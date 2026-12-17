@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -16,8 +17,13 @@ PLUGIN_DIR = STAGE / "BepInEx" / "plugins" / "DspPowerPriority"
 def validate():
     info = json.loads((ROOT / "info.json").read_text(encoding="utf-8"))
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    plugin_src = (ROOT / "src" / "Plugin.cs").read_text(encoding="utf-8")
+    match = re.search(r'PluginVersion\s*=\s*"([^"]+)"', plugin_src)
+    assert match, "PluginVersion constant not found in src/Plugin.cs"
+    # BepInEx reports PluginVersion to the game and to error reports, so it must
+    # never drift from the package metadata.
     assert info["author"] == "Tat-Akat-153"
-    assert info["version"] == manifest["version_number"] == "1.0.4"
+    assert info["version"] == manifest["version_number"] == match.group(1)
     assert info["guid"] == "tat.akat153.dsppowerpriority"
     assert info["description"] and info["description_zh"] and info["description_en"]
     assert info["entry"].endswith("DspPowerPriority.dll")

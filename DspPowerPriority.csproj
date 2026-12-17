@@ -6,9 +6,9 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>DspPowerPriority</AssemblyName>
     <RootNamespace>DspPowerPriority</RootNamespace>
-    <Version>1.0.4</Version>
-    <AssemblyVersion>1.0.4.0</AssemblyVersion>
-    <FileVersion>1.0.4.0</FileVersion>
+    <Version>1.0.5</Version>
+    <AssemblyVersion>1.0.5.0</AssemblyVersion>
+    <FileVersion>1.0.5.0</FileVersion>
     <Description>Per-generator and per-energy-exchanger integer dispatch priorities for Dyson Sphere Program.</Description>
     <Authors>Tat-Akat-153</Authors>
     <Company>Tat-Akat-153</Company>
