@@ -157,6 +157,7 @@ namespace DspPowerPriority
             // The embedded editor is intentionally placed above the bottom power
             // window rather than modifying its prefab. It follows the selected
             // facility and remains usable if another UI mod changes the original.
+            EnsureStyles();
             FacilityRef f;
             bool got = GameBridge.TryGetSelectedGenerator(out f) || GameBridge.TryGetSelectedExchanger(out f);
             if (!got)
